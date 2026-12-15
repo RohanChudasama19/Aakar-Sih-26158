@@ -24,3 +24,11 @@ export async function createJob(formData) {
   }
   return res.json();
 }
+
+export async function cancelJob(id) {
+  return fetchApi(`/jobs/${id}/cancel`, { method: 'POST' });
+}
+
+export async function retryJob(id) {
+  return fetchApi(`/jobs/${id}/retry`, { method: 'POST' });
+}

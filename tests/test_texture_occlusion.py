@@ -54,3 +54,26 @@ def test_texture_occlusion():
 
         textured = texture_mesh(mesh, geo, sfm, k, tdp, options={"occlusion_test": True})
         assert abs(textured.metadata["textured_face_fraction"] - 0.5) < 1e-5
+
+
+def test_texture_resolves_noncontiguous_preprocess_frames():
+    import json
+
+    vertices = np.array([[-1, -1, 10], [1, -1, 10], [1, 1, 10], [-1, 1, 10]], dtype=float)
+    faces = np.array([[0, 1, 2], [0, 2, 3]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    geo = {"metric_state": "RELATIVE", "translation": np.zeros(3), "rotation": np.eye(3), "scale": 1.0}
+    sfm = {"poses": {0: np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], dtype=float)}}
+    k = np.array([[1000, 0, 500], [0, 1000, 500], [0, 0, 1]], dtype=float)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        img_dir = root / "originals"
+        img_dir.mkdir()
+        (root / "masks").mkdir()
+        # Simulate subsampled long video where pose 0 maps to frame 000015.png (not 000000.png)
+        (root / "preprocess.json").write_text(json.dumps({"frames": [{"name": "000015.png"}]}))
+        cv2.imwrite(str(img_dir / "000015.png"), np.full((1000, 1000, 3), 200, np.uint8))
+
+        textured = texture_mesh(mesh, geo, sfm, k, img_dir, options={"occlusion_test": False})
+        assert textured.metadata["textured_face_fraction"] == 1.0

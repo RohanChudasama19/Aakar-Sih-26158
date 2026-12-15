@@ -147,14 +147,19 @@ def generate_dense_display_ply(
             pcd.points = o3d.utility.Vector3dVector(xyz.astype(np.float64))
             pcd.colors = o3d.utility.Vector3dVector(rgb.astype(np.float64) / 255.0)
 
-            # Compute voxel size so that roughly max_points points remain
-            extent = np.ptp(xyz, axis=0)
-            scene_volume = float(np.prod(np.maximum(extent, 1e-6)))
-            # voxel_size^3 * max_points ≈ scene_volume
-            voxel_size = float((scene_volume / max(max_points, 1)) ** (1 / 3))
-            voxel_size = max(voxel_size, 1e-6)
+            # Compute initial voxel size from dominant 2D surface area so thin shells/roofs
+            # do not collapse far below max_points, then refine if still too coarse.
+            extent = np.maximum(np.ptp(xyz, axis=0), 1e-6)
+            face_areas = sorted([float(extent[0] * extent[1]), float(extent[0] * extent[2]), float(extent[1] * extent[2])], reverse=True)
+            surface_area = max(face_areas[0], 1e-6)
+            voxel_size = max(float((surface_area / max(max_points, 1)) ** 0.5) * 0.65, 1e-6)
 
             pcd_down = pcd.voxel_down_sample(voxel_size)
+            for _ in range(4):
+                if len(pcd_down.points) >= min(original_count, int(max_points * 0.45)) or voxel_size <= 1e-4:
+                    break
+                voxel_size *= 0.5
+                pcd_down = pcd.voxel_down_sample(voxel_size)
             xyz_down = np.asarray(pcd_down.points, dtype=np.float32)
             rgb_down = np.rint(np.asarray(pcd_down.colors) * 255).astype(np.uint8)
             downsampling_method = "voxel"

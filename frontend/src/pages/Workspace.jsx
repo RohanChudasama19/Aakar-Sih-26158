@@ -111,7 +111,7 @@ const Workspace = () => {
         </div>
 
         <div className={styles.viewport}>
-          {mission.status === 'completed' || mission.status === 'degraded' ? (
+          {['completed', 'degraded', 'completed_with_limitations'].includes(mission.status) ? (
             <AAKARViewer 
               mission={mission}
               activeLayer={activeLayer}

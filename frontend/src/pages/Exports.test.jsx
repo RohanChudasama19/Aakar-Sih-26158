@@ -24,7 +24,7 @@ describe('Export Center', () => {
     global.fetch.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve([
-        { name: 'representations/scene_dense.ply', bytes: 1048576, url: '/download/dense.ply' }
+        { name: 'pointcloud/cloud_metric.ply', bytes: 1048576, url: '/api/jobs/job1/files/pointcloud/cloud_metric.ply' }
       ])
     });
 
@@ -33,7 +33,7 @@ describe('Export Center', () => {
     expect(await screen.findByText('Export Center')).toBeTruthy();
     
     // Check available file
-    expect(await screen.findByText('scene_dense.ply')).toBeTruthy();
+    expect(await screen.findByText('cloud_metric.ply')).toBeTruthy();
     expect(await screen.findByText('1 MB')).toBeTruthy();
     expect(await screen.findAllByText('VERIFIED')).toBeTruthy();
     

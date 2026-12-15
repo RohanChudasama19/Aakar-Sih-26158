@@ -15,8 +15,9 @@ def build_mesh(points, colors, geo, sfm, k, directory, out_dir=None, options=Non
     cameras = transform(cameras, geo)
 
     # 1. Reconstruct Surface
+    surf_options = {**options, "_geo": geo}
     surface, report = reconstruct_surface(
-        local, colors, cameras, max_points=options.get("max_points", 5000000), options=options
+        local, colors, cameras, max_points=options.get("max_points", 5000000), options=surf_options
     )
 
     # Check if surface is valid
@@ -30,16 +31,21 @@ def build_mesh(points, colors, geo, sfm, k, directory, out_dir=None, options=Non
         mesh_raw.export(out_dir / "mesh_filtered.ply")
 
     # 2. Texturing
-    options["occlusion_test"] = options.get("occlusion_test", True)
+    tex_options = {**options}
+    tex_options["occlusion_test"] = tex_options.get("occlusion_test", True)
+    if mesh_raw.metadata.get("colmap_mesh_sfm_path") and "texture_backend" not in tex_options:
+        tex_options["texture_backend"] = "COLMAP_MESH_TEXTURER"
 
     try:
-        result = texture_mesh(mesh_raw, geo, sfm, k, directory, options)
+        result = texture_mesh(mesh_raw, geo, sfm, k, directory, tex_options)
         report["textured_face_fraction"] = float(result.metadata.get("textured_face_fraction", 0.0))
         report["untextured_face_fraction"] = 1.0 - report["textured_face_fraction"]
         report["texture_status"] = "TEXTURED"
-        report["occlusion_enabled"] = options["occlusion_test"]
-        report["exposure_normalization"] = options.get("exposure_normalization", True)
-        report["seam_reduction_method"] = "NONE (Single-best-view hard assignment)"
+        report["occlusion_enabled"] = tex_options["occlusion_test"]
+        report["exposure_normalization"] = tex_options.get("exposure_normalization", True)
+        report["seam_reduction_method"] = result.metadata.get(
+            "seam_reduction_method", "NONE (Single-best-view hard assignment)"
+        )
         report["atlas_resolution"] = result.metadata.get("atlas_resolution", "unknown")
 
         if report["textured_face_fraction"] < 0.5:

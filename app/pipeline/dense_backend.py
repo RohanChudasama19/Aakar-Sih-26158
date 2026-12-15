@@ -33,7 +33,8 @@ class CPUFallbackDenseBackend(DenseBackend):
     def run(self, sfm, k, directory, work_dir, options, geo, progress):
         from .dense import cpu_densify
 
-        p, c, r = cpu_densify(sfm, k, directory, progress, max_pairs=options.get("max_pairs", 12))
+        default_pairs = min(24, max(12, len(sfm.get("poses", {})) // 2))
+        p, c, r = cpu_densify(sfm, k, directory, progress, max_pairs=options.get("max_pairs", default_pairs))
         r["raw_points"] = len(p)
         r["backend"] = "CPU_FALLBACK"
         if self.fallback_reason:
@@ -78,12 +79,12 @@ def determine_dense_profile(num_frames: int, options: Dict[str, Any]) -> Dict[st
     else:
         return {
             "name": "FAST",
-            "max_image_size": 1024,
+            "max_image_size": 1280,
             "window_radius": 4,
             "window_step": 2,
             "num_iterations": 3,
-            "geom_consistency": False,
-            "num_matching_views": 7,
+            "geom_consistency": True,
+            "num_matching_views": 6,
             "min_num_pixels": 4,
         }
 
@@ -163,13 +164,18 @@ class ColmapPatchMatchBackend(DenseBackend):
                 ref_indices = {int(i * step) for i in range(min(len(image_files), target_refs))}
                 ref_images = [img for i, img in enumerate(image_files) if i in ref_indices]
 
+                # Effective PatchMatch resolution: keep <= 1280 on large FAST_QUALITY jobs for <14 min GPU budget
+                pm_max_size = int(profile["max_image_size"])
+                if profile["name"] == "FAST_QUALITY" and len(image_files) > 120:
+                    pm_max_size = min(pm_max_size, 1280)
+
                 # ==========================================
                 # PASS 1: PHOTOMETRIC
                 # ==========================================
                 cfg_lines_photo = []
                 for img in ref_images:
                     cfg_lines_photo.append(f"{img}")
-                    cfg_lines_photo.append(f"__auto__, {profile.get('num_matching_views', 10)}")
+                    cfg_lines_photo.append(f"__auto__, {profile.get('num_matching_views', 8)}")
 
                 photo_cfg_path = stereo_dir / "patch-match-photometric.cfg"
                 photo_cfg_path.write_text("\n".join(cfg_lines_photo))
@@ -187,7 +193,7 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "--workspace_format",
                     "COLMAP",
                     "--PatchMatchStereo.max_image_size",
-                    str(profile["max_image_size"]),
+                    str(pm_max_size),
                     "--PatchMatchStereo.geom_consistency",
                     "0",
                     "--PatchMatchStereo.window_radius",
@@ -196,6 +202,8 @@ class ColmapPatchMatchBackend(DenseBackend):
                     str(profile["window_step"]),
                     "--PatchMatchStereo.num_iterations",
                     str(profile["num_iterations"]),
+                    "--PatchMatchStereo.filter_min_ncc",
+                    "0.03",
                 ]
                 r_pm_photo = subprocess.run(cmd_pm_photo, check=True, capture_output=True, text=True, env=env)
                 with open(dense_dir / "pm_photo_log.txt", "w") as f:
@@ -217,12 +225,11 @@ class ColmapPatchMatchBackend(DenseBackend):
                 if profile.get("geom_consistency", False) or profile.get("name") == "FAST_QUALITY":
                     progress(70, f"Running COLMAP patch_match_stereo PASS 2 (Geometric) ({profile['name']})")
 
-                    # Read sparse points to compute overlap
+                    # Parse sparse track overlap AND camera centers to avoid zero-baseline pairs
                     points_map = {}
-                    sparse_txt = work_dir / "sparse_txt" / "points3D.txt"
+                    centers_map = {}
                     img_txt = work_dir / "sparse_txt" / "images.txt"
 
-                    # We can get image points from images.txt
                     if img_txt.exists():
                         lines = img_txt.read_text().splitlines()
                         i = 0
@@ -233,38 +240,61 @@ class ColmapPatchMatchBackend(DenseBackend):
                                 continue
                             parts = header.split()
                             if len(parts) >= 10:
+                                qw, qx, qy, qz = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
+                                tx, ty, tz = (float(parts[5]), float(parts[6]), float(parts[7]))
+                                R = np.array(
+                                    [
+                                        [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)],
+                                        [2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)],
+                                        [2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)],
+                                    ],
+                                    dtype=float,
+                                )
                                 name = parts[9]
+                                centers_map[name] = -R.T @ np.array([tx, ty, tz], dtype=float)
                                 pts_line = lines[i].strip()
                                 i += 1
                                 pts_parts = pts_line.split()
-                                # X Y POINT3D_ID
                                 pt_ids = {
                                     int(pts_parts[j]) for j in range(2, len(pts_parts), 3) if int(pts_parts[j]) != -1
                                 }
                                 points_map[name] = pt_ids
 
+                    scene_diag = 0.0
+                    if len(centers_map) >= 2:
+                        c_arr = np.array(list(centers_map.values()), dtype=float)
+                        scene_diag = float(np.linalg.norm(np.ptp(c_arr, axis=0)))
+                    min_baseline = max(1e-4, scene_diag * 0.012) if scene_diag > 0 else 0.0
+
                     cfg_lines_geom = []
                     source_counts = []
+                    num_views = int(profile.get("num_matching_views", 8))
+                    if profile["name"] != "FAST_QUALITY":
+                        num_views = max(8, num_views)
+
                     for img in ref_images:
                         cfg_lines_geom.append(f"{img}")
 
                         img_pts = points_map.get(img, set())
-                        overlaps = []
+                        c_img = centers_map.get(img)
+                        separated = []
+                        fallback = []
                         for other in ref_images:
                             if other == img:
                                 continue
-                            other_pts = points_map.get(other, set())
-                            shared = len(img_pts.intersection(other_pts))
-                            overlaps.append((shared, other))
+                            shared = len(img_pts.intersection(points_map.get(other, set())))
+                            c_other = centers_map.get(other)
+                            baseline = float(np.linalg.norm(c_img - c_other)) if (c_img is not None and c_other is not None) else min_baseline
+                            entry = (shared, -abs(ref_images.index(img) - ref_images.index(other)), other)
+                            if min_baseline <= 0 or baseline >= min_baseline:
+                                separated.append(entry)
+                            else:
+                                fallback.append(entry)
 
-                        # Sort by shared points, fallback to filename proximity
-                        overlaps.sort(
-                            key=lambda x: (x[0], -abs(ref_images.index(img) - ref_images.index(x[1]))), reverse=True
-                        )
-
-                        # Pick top N
-                        num_views = profile.get("num_matching_views", 6)
-                        best_sources = [x[1] for x in overlaps[:num_views]]
+                        separated.sort(reverse=True)
+                        fallback.sort(reverse=True)
+                        ranked = separated if len([e for e in separated if e[0] > 0]) >= min(num_views, 4) else (separated + fallback)
+                        best_sources = [x[2] for x in ranked[:num_views]]
 
                         source_counts.append(len(best_sources))
                         if len(best_sources) == 0:
@@ -292,7 +322,7 @@ class ColmapPatchMatchBackend(DenseBackend):
                         "--workspace_format",
                         "COLMAP",
                         "--PatchMatchStereo.max_image_size",
-                        str(profile["max_image_size"]),
+                        str(pm_max_size),
                         "--PatchMatchStereo.geom_consistency",
                         "1",
                         "--PatchMatchStereo.window_radius",
@@ -301,6 +331,10 @@ class ColmapPatchMatchBackend(DenseBackend):
                         str(profile["window_step"]),
                         "--PatchMatchStereo.num_iterations",
                         str(profile["num_iterations"]),
+                        "--PatchMatchStereo.filter_min_ncc",
+                        "0.03",
+                        "--PatchMatchStereo.filter_geom_consistency_max_cost",
+                        "2.0",
                     ]
                     r_pm_geom = subprocess.run(cmd_pm_geom, check=True, capture_output=True, text=True, env=env)
                     with open(dense_dir / "pm_geom_log.txt", "w") as f:
@@ -317,10 +351,9 @@ class ColmapPatchMatchBackend(DenseBackend):
 
                 # 3. Stereo Fusion
                 progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
-                # 3. Stereo Fusion
-                progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
-                # 3. Stereo Fusion
-                progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
+                used_min_pixels = int(profile.get("min_num_pixels", 4))
+                fused_ply = dense_dir / "fused.ply"
+                input_type = "geometric" if profile["geom_consistency"] else "photometric"
                 cmd_fusion = [
                     colmap_exe,
                     "stereo_fusion",
@@ -329,24 +362,48 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "--workspace_format",
                     "COLMAP",
                     "--input_type",
-                    "geometric" if profile["geom_consistency"] else "photometric",
+                    input_type,
                     "--output_path",
-                    str(dense_dir / "fused.ply"),
+                    str(fused_ply),
                     "--StereoFusion.min_num_pixels",
-                    str(profile.get("min_num_pixels", 5)),
+                    str(used_min_pixels),
+                    "--StereoFusion.max_reproj_error",
+                    "3.5",
+                    "--StereoFusion.max_depth_error",
+                    "0.04",
+                    "--StereoFusion.max_normal_error",
+                    "25",
+                    "--StereoFusion.check_num_images",
+                    "40",
                 ]
                 t_f0 = time.monotonic()
                 r_fusion = subprocess.run(cmd_fusion, check=True, capture_output=True, text=True, env=env)
                 with open(dense_dir / "fusion_log.txt", "w") as f:
                     f.write(r_fusion.stdout + "\n" + r_fusion.stderr)
-                t_fusion = round(time.monotonic() - t_f0, 1)
 
-                if (dense_dir / "fused.ply").exists():
+                if fused_ply.exists():
                     import trimesh
 
-                    pc = trimesh.load(str(dense_dir / "fused.ply"))
+                    pc = trimesh.load(str(fused_ply))
                     points = np.array(pc.vertices)
                     colors = np.array(pc.visual.vertex_colors[:, :3])
+                    # Adaptive fallback: if strict min_num_pixels produced a sparse cloud on UAV video,
+                    # re-fuse at min_num_pixels=2 so dense meshing has full roof/facade/ground support.
+                    min_target_pts = max(150000, len(sfm["poses"]) * 800)
+                    if len(points) < min_target_pts and used_min_pixels > 2:
+                        used_min_pixels = 2
+                        progress(88, "Re-fusing dense cloud at min_num_pixels=2 for fuller surface coverage")
+                        cmd_fusion_relaxed = list(cmd_fusion)
+                        cmd_fusion_relaxed[cmd_fusion_relaxed.index("--StereoFusion.min_num_pixels") + 1] = "2"
+                        r_fusion2 = subprocess.run(cmd_fusion_relaxed, check=True, capture_output=True, text=True, env=env)
+                        with open(dense_dir / "fusion_log.txt", "a") as f:
+                            f.write("\n--- RELAXED FUSION (min_num_pixels=2) ---\n")
+                            f.write(r_fusion2.stdout + "\n" + r_fusion2.stderr)
+                        pc = trimesh.load(str(fused_ply))
+                        points = np.array(pc.vertices)
+                        colors = np.array(pc.visual.vertex_colors[:, :3])
+
+                    t_fusion = round(time.monotonic() - t_f0, 1)
                     depth_maps = (
                         list((dense_dir / "stereo" / "depth_maps").glob("*.bin"))
                         if (dense_dir / "stereo" / "depth_maps").exists()
@@ -370,8 +427,10 @@ class ColmapPatchMatchBackend(DenseBackend):
                         {
                             "backend": "COLMAP_PATCHMATCH",
                             "colmap_exe": colmap_exe,
+                            "dense_workspace": str(dense_dir),
                             "profile": profile["name"],
                             "geom_consistency": profile["geom_consistency"],
+                            "fusion_min_num_pixels": used_min_pixels,
                             "raw_points": len(points),
                             "depth_maps_generated": len(depth_maps),
                             "normal_maps_generated": len(normal_maps),

@@ -32,8 +32,8 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
     cloud.points = o3d.utility.Vector3dVector(xyz)
     cloud.colors = o3d.utility.Vector3dVector(rgb.astype(float) / 255)
     cloud, indices = cloud.remove_statistical_outlier(nb_neighbors=min(24, len(xyz) - 1), std_ratio=2.0)
-    len(xyz) - len(indices)
     xyz = np.asarray(cloud.points)
+    rgb = rgb[indices]
     from abc import ABC, abstractmethod
 
     class MeshBackend(ABC):
@@ -65,7 +65,7 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             normals[flip] *= -1
             cloud.normals = o3d.utility.Vector3dVector(normals)
 
-            depth = options.get("poisson_depth", 8 if len(xyz_down) < 60000 else 9)
+            depth = options.get("poisson_depth", 9 if len(xyz_down) >= 8000 else 8)
             surface, density = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
                 cloud, depth=depth, scale=1.05, linear_fit=False, n_threads=2
             )
@@ -152,10 +152,177 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
 
     class ColmapDelaunayMeshBackend(MeshBackend):
         def run(self, xyz, rgb, cameras, max_points, options):
-            # Not fully implemented in CPU-only without COLMAP dense workspace, falling back to Poisson
-            return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
+            import subprocess
+            from pathlib import Path
 
-    backend = options.get("backend", "OPEN3D_POISSON")
+            from .colmap import get_colmap_env, resolve_colmap_executable
+            from .georef import transform
+
+            dense_ws = options.get("dense_workspace")
+            colmap_exe = resolve_colmap_executable()
+            geo = options.get("_geo")
+            if not dense_ws or not colmap_exe or geo is None:
+                return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
+
+            dense_dir = Path(dense_ws)
+            fused_ply = dense_dir / "fused.ply"
+            if not fused_ply.exists() or not (dense_dir / "fused.ply.vis").exists():
+                return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
+
+            out_ply = dense_dir / "meshed-poisson.ply"
+            mesher_used = "COLMAP_POISSON"
+            mesher_params = {"depth": 10, "trim": 7, "taubin_iterations": 3}
+            try:
+                cmd = [
+                    colmap_exe,
+                    "poisson_mesher",
+                    "--input_path",
+                    str(fused_ply),
+                    "--output_path",
+                    str(out_ply),
+                    "--PoissonMeshing.depth",
+                    "10",
+                    "--PoissonMeshing.trim",
+                    "7",
+                ]
+                subprocess.run(cmd, check=True, capture_output=True, text=True, env=get_colmap_env())
+                loaded = trimesh.load(str(out_ply), process=False)
+                if isinstance(loaded, trimesh.Scene) and loaded.geometry:
+                    loaded = next(iter(loaded.geometry.values()))
+                verts_sfm = np.asarray(loaded.vertices, dtype=float)
+                faces = np.asarray(loaded.faces, dtype=np.int32)
+                if len(faces) < 25:
+                    raise ValueError("COLMAP Poisson mesh produced fewer than 25 faces")
+            except Exception:
+                out_ply = dense_dir / "meshed-delaunay.ply"
+                mesher_used = "COLMAP_DELAUNAY"
+                mesher_params = {"quality_regularization": 1.0}
+                try:
+                    cmd = [
+                        colmap_exe,
+                        "delaunay_mesher",
+                        "--input_path",
+                        str(dense_dir),
+                        "--input_type",
+                        "dense",
+                        "--output_path",
+                        str(out_ply),
+                        "--DelaunayMeshing.quality_regularization",
+                        "1.0",
+                    ]
+                    subprocess.run(cmd, check=True, capture_output=True, text=True, env=get_colmap_env())
+                    loaded = trimesh.load(str(out_ply), process=False)
+                    if isinstance(loaded, trimesh.Scene) and loaded.geometry:
+                        loaded = next(iter(loaded.geometry.values()))
+                    verts_sfm = np.asarray(loaded.vertices, dtype=float)
+                    faces = np.asarray(loaded.faces, dtype=np.int32)
+                    if len(faces) < 25:
+                        raise ValueError("COLMAP Delaunay mesh produced fewer than 25 faces")
+                except Exception:
+                    return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
+
+            vertices = transform(verts_sfm, geo)
+            tree_orig = cKDTree(xyz)
+            nn = tree_orig.query(xyz, k=2)[0][:, 1]
+            spacing = max(float(np.median(nn[nn > 0])), extent * 1e-6)
+
+            # Prune stretched boundary/sky sheets & unobserved Poisson bubbles before texturing.
+            tri_pts = vertices[faces]
+            e0 = np.linalg.norm(tri_pts[:, 1] - tri_pts[:, 0], axis=1)
+            e1 = np.linalg.norm(tri_pts[:, 2] - tri_pts[:, 1], axis=1)
+            e2 = np.linalg.norm(tri_pts[:, 0] - tri_pts[:, 2], axis=1)
+            max_edge = np.maximum(np.maximum(e0, e1), e2)
+            med_edge = max(float(np.median(max_edge)), spacing)
+
+            centroids = tri_pts.mean(axis=1)
+            dist_to_cloud, _ = tree_orig.query(centroids)
+            strong_thresh = max(spacing * 5, extent * 0.005)
+            weak_thresh = max(spacing * 15, extent * 0.015)
+
+            edge_limit = max(med_edge * 6.0, spacing * 18.0)
+            dist_limit = max(weak_thresh * 2.0, extent * 0.03)
+            keep_mask = (max_edge <= edge_limit) & (dist_to_cloud <= dist_limit)
+            if int(np.sum(keep_mask)) >= max(25, int(len(faces) * 0.1)):
+                faces = faces[keep_mask]
+            else:
+                extreme_mask = max_edge <= max(med_edge * 10.0, spacing * 30.0)
+                if int(np.sum(extreme_mask)) >= 25:
+                    faces = faces[extreme_mask]
+
+            import open3d as o3d
+
+            o3d_mesh = o3d.geometry.TriangleMesh()
+            o3d_mesh.vertices = o3d.utility.Vector3dVector(verts_sfm)
+            o3d_mesh.triangles = o3d.utility.Vector3iVector(faces)
+            groups, counts, _ = o3d_mesh.cluster_connected_triangles()
+            groups_np = np.asarray(groups)
+            counts_np = np.asarray(counts)
+            if len(counts_np) > 0:
+                min_comp = max(25, int(len(faces) * 0.003))
+                comp_keep = counts_np[groups_np] >= min_comp
+                if int(np.sum(comp_keep)) >= 25:
+                    o3d_mesh.remove_triangles_by_mask(~comp_keep)
+                    o3d_mesh.remove_unreferenced_vertices()
+
+            # Simplify huge raw Poisson grids to keep crisp edges fast for texturing & WebGL,
+            # then apply mild Taubin smoothing to remove micro-facets without volume shrinkage.
+            if len(o3d_mesh.triangles) > 160000:
+                o3d_mesh = o3d_mesh.simplify_quadric_decimation(160000)
+            if len(o3d_mesh.triangles) >= 100:
+                o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=3)
+            o3d_mesh.remove_degenerate_triangles()
+            o3d_mesh.remove_duplicated_triangles()
+            o3d_mesh.remove_unreferenced_vertices()
+
+            verts_sfm = np.asarray(o3d_mesh.vertices, dtype=float)
+            faces = np.asarray(o3d_mesh.triangles, dtype=np.int32)
+            vertices = transform(verts_sfm, geo)
+
+            clean_ply = dense_dir / "meshed-clean.ply"
+            trimesh.Trimesh(vertices=verts_sfm, faces=faces, process=False).export(str(clean_ply))
+
+            _, nearest_final = tree_orig.query(vertices)
+            mesh = trimesh.Trimesh(vertices=vertices, faces=faces, vertex_colors=rgb[nearest_final], process=False)
+            mesh.metadata["colmap_mesh_sfm_path"] = str(clean_ply)
+
+            centroids = mesh.vertices[mesh.faces].mean(axis=1)
+            dist_to_cloud, _ = tree_orig.query(centroids)
+            supported = dist_to_cloud <= strong_thresh
+            unobserved = dist_to_cloud > weak_thresh
+            weak = ~(supported | unobserved)
+
+            mesh.metadata["supported_face_ratio"] = float(np.mean(supported))
+            mesh.metadata["weak_face_ratio"] = float(np.mean(weak))
+            mesh.metadata["unobserved_face_ratio"] = float(np.mean(unobserved))
+
+            o3d_final = o3d.geometry.TriangleMesh()
+            o3d_final.vertices = o3d.utility.Vector3dVector(vertices)
+            o3d_final.triangles = o3d.utility.Vector3iVector(faces)
+            _, counts_np_arr, _ = o3d_final.cluster_connected_triangles()
+            counts_np = np.asarray(counts_np_arr)
+            largest = float(counts_np.max() / max(int(counts_np.sum()), 1)) if len(counts_np) > 0 else 0.0
+
+            report = {
+                "mesh_backend": mesher_used,
+                "backend_version": "4.2",
+                "parameters": mesher_params,
+                "input_points": len(xyz),
+                "vertices": len(vertices),
+                "faces": len(faces),
+                "largest_component_fraction": largest,
+                "supported_face_ratio": float(np.mean(supported)),
+                "weak_face_ratio": float(np.mean(weak)),
+                "unobserved_face_ratio": float(np.mean(unobserved)),
+                "average_dense_cloud_distance": float(np.mean(dist_to_cloud)),
+                "p95_dense_cloud_distance": float(np.percentile(dist_to_cloud, 95)),
+                "method": "COLMAP_Poisson_trimmed_smoothed" if mesher_used == "COLMAP_POISSON" else "COLMAP_3D_Delaunay_visibility_graph_cut",
+                "surface_quality": "CONNECTED_SURFACE_ESTIMATE" if largest >= 0.6 else "FRAGMENTED_SURFACE",
+                "watertight": False,
+            }
+            return mesh, report
+
+    default_backend = "COLMAP_DELAUNAY" if options.get("dense_workspace") else "OPEN3D_POISSON"
+    backend = options.get("backend", default_backend)
     if backend == "OPEN3D_POISSON":
         runner = Open3DPoissonMeshBackend()
     else:

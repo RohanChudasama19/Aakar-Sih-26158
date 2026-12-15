@@ -1,22 +1,22 @@
 /**
- * viewer.js â€” AAKAR Multi-Mode 3D Viewer
+ * viewer.js — AAKAR Multi-Mode 3D Viewer
  *
  * Supports 6 representation modes:
- *   sparse       â€” Sparse SfM point cloud (PLY)
- *   dense        â€” Dense filtered point cloud (PLY, display artifact)
- *   mesh         â€” Geometry-only mesh (GLB, neutral material)
- *   textured     â€” Textured mesh (GLB, original materials)
- *   semantic     â€” Semantic colored mesh (PLY, class palette)
- *   confidence   â€” Surface support mesh (PLY, support palette)
+ *   sparse       — Sparse SfM point cloud (PLY)
+ *   dense        — Dense filtered point cloud (PLY, display artifact)
+ *   mesh         — Geometry-only mesh (GLB, neutral material)
+ *   textured     — Textured mesh (GLB, original materials)
+ *   semantic     — Semantic colored mesh (PLY, class palette)
+ *   confidence   — Surface support mesh (PLY, support palette)
  *
  * Mode switching:
  *   - Loads existing artifacts only; no reconstruction triggered
  *   - Disposes GPU resources before loading next representation
- *   - Falls back through textured â†’ mesh â†’ dense â†’ sparse
+ *   - Falls back through textured → mesh → dense → sparse
  *
  * Architecture:
  *   createViewer(container, jid, representations, metric, options)
- *   â†’ { loadMode, setMode, clear, dispose, resetView }
+ *   → { loadMode, setMode, clear, dispose, resetView }
  */
 
 import * as THREE from 'three';
@@ -25,7 +25,7 @@ import { CameraController } from './CameraController.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 
-// â”€â”€ Semantic class palette (mirrors semantic.py SEMANTIC_PALETTE) â”€â”€
+// ── Semantic class palette (mirrors semantic.py SEMANTIC_PALETTE) ──
 const SEMANTIC_PALETTE = {
   0: { name: 'UNKNOWN',        color: '#808080' },
   1: { name: 'GROUND',         color: '#8B4513' },
@@ -37,14 +37,14 @@ const SEMANTIC_PALETTE = {
   7: { name: 'OBSTACLE',       color: '#FFFF00' },
 };
 
-// â”€â”€ Confidence/support palette â”€â”€
+// ── Confidence/support palette ──
 const CONFIDENCE_PALETTE = {
   SUPPORTED:   { color: '#22C55E', label: 'Supported'   },
   WEAK:        { color: '#EAB308', label: 'Weak'        },
   UNOBSERVED:  { color: '#EF4444', label: 'Unobserved'  },
 };
 
-// â”€â”€ API helpers â”€â”€
+// ── API helpers ──
 let _token = '';
 export function setViewerToken(t) { _token = t; }
 async function fetchBuf(url) {
@@ -62,16 +62,17 @@ async function fetchJSON(url) {
 /**
  * Create and return a multi-mode 3D viewer.
  *
- * @param {HTMLElement} container  â€” The viewer container element
- * @param {string}      jid        â€” Job ID (for API calls)
- * @param {object}      reps       â€” representations descriptor from /api/jobs/{jid}/representations
- * @param {boolean}     metric     â€” true if metric coordinates available
- * @param {object}      options    â€” { measureLabel: HTMLElement }
+ * @param {HTMLElement} container  — The viewer container element
+ * @param {string}      jid        — Job ID (for API calls)
+ * @param {object}      reps       — representations descriptor from /api/jobs/{jid}/representations
+ * @param {boolean}     metric     — true if metric coordinates available
+ * @param {object}      options    — { measureLabel: HTMLElement }
  */
 export async function createViewer(container, jid, reps, metric, options = {}) {
-  // â”€â”€ Three.js setup â”€â”€
+  // ── Three.js setup ──
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setSize(container.clientWidth, container.clientHeight);
   container.append(renderer.domElement);
 
@@ -103,13 +104,13 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   const onMeasureUpdate = options.onMeasureUpdate || (() => {});
   const measureLabel = options.measureLabel || { textContent: '' };
   
-  // â”€â”€ State â”€â”€
+  // ── State ──
   let currentRepObject = null;   // current scene object (Points or Group/Mesh)
   let currentMode = null;
   let disposed = false;
   let cameraSize = 10;           // used for marker scaling
 
-  // â”€â”€ Overlay elements â”€â”€
+  // ── Overlay elements ──
   const loadingEl = _createOverlay(container, 'viewer-loading', '');
   const legendEl  = _createOverlay(container, 'viewer-legend', '');
   legendEl.style.cssText += 'bottom:8px;right:8px;top:auto;left:auto;max-width:180px;';
@@ -119,7 +120,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   // Grid placeholder (updated per representation)
   let gridHelper = null;
 
-  // â”€â”€ Resize observer â”€â”€
+  // ── Resize observer ──
   const resizeObs = new ResizeObserver(() => {
     if (disposed) return;
     renderer.setSize(container.clientWidth, container.clientHeight);
@@ -128,7 +129,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   });
   resizeObs.observe(container);
 
-  // â”€â”€ Measurement event listeners â”€â”€
+  // ── Measurement event listeners ──
   renderer.domElement.addEventListener('pointerdown', e => { _measureStart = [e.clientX, e.clientY]; });
   let _measureStart = null;
 
@@ -172,7 +173,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   // Animation loop
   renderer.setAnimationLoop(() => { camController.update(); renderer.render(scene, camera); });
 
-  // â”€â”€ Internal helpers â”€â”€
+  // ── Internal helpers ──
 
   function _createOverlay(parent, cls, html) {
     const el = document.createElement('div');
@@ -236,9 +237,9 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     scene.add(gridHelper);
   }
 
-  // â”€â”€ PLY loader â”€â”€
+  // ── PLY loader ──
   async function _loadPLY(url, label, options = {}) {
-    setLoading(`Loading ${label}â€¦`);
+    setLoading(`Loading ${label}…`);
     const buf = await fetchBuf(url);
     const loader = new PLYLoader();
     const geometry = loader.parse(buf);
@@ -266,8 +267,12 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       });
       object = new THREE.Mesh(geometry, mat);
     } else {
+      const boxSize = geometry.boundingBox
+        ? geometry.boundingBox.getSize(new THREE.Vector3()).length()
+        : 10;
+      const ptSize = Math.max(0.015, Math.min(0.6, boxSize * 0.0035));
       mat = new THREE.PointsMaterial({
-        size: 0.02,
+        size: ptSize,
         vertexColors: hasCols,
         color: hasCols ? 0xffffff : 0x88ccaa,
         sizeAttenuation: true,
@@ -279,16 +284,16 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     return { object, mat };
   }
 
-  // â”€â”€ GLB mesh loader â”€â”€
+  // ── GLB mesh loader ──
   async function _loadGLB(url) {
-    setLoading('Loading meshâ€¦');
+    setLoading('Loading mesh…');
     const buf = await fetchBuf(url);
     const gltf = await new GLTFLoader().parseAsync(buf, '');
     clearLoading();
     return gltf.scene;
   }
 
-  // â”€â”€ Representation loaders â”€â”€
+  // ── Representation loaders ──
 
   async function loadSparse(repsData) {
     if (!repsData.sparse?.available) throw new Error('Sparse cloud not available');
@@ -349,7 +354,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
 
   async function loadMesh(repsData) {
     if (!repsData.mesh?.available) throw new Error('Mesh not available');
-    setLoading('Loading geometry meshâ€¦');
+    setLoading('Loading geometry mesh…');
     const model = await _loadGLB(repsData.mesh.url);
     // Replace all materials with neutral geometry-only material
     const geoMat = new THREE.MeshStandardMaterial({
@@ -372,20 +377,32 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     currentRepObject = model;
     fitCamera(model);
     clearLoading();
-    setLegend(`<div class="legend-title">Geometry Mesh</div><div class="legend-note">Neutral shading Â· no texture</div>`);
+    setLegend(`<div class="legend-title">Geometry Mesh</div><div class="legend-note">Neutral shading · no texture</div>`);
   }
 
   async function loadTexturedMesh(repsData) {
     if (!repsData.textured?.available) throw new Error('Textured mesh not available');
-    setLoading('Loading textured meshâ€¦');
+    setLoading('Loading textured mesh…');
     const model = await _loadGLB(repsData.textured.url);
     model.traverse(o => {
-      if (o.isMesh) {
-        if (Array.isArray(o.material)) {
-          o.material.forEach(m => { m.side = THREE.DoubleSide; });
-        } else {
-          o.material.side = THREE.DoubleSide;
-        }
+      if (o.isMesh && o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const converted = mats.map(m => {
+          if (m.map) {
+            m.map.colorSpace = THREE.SRGBColorSpace;
+            m.map.needsUpdate = true;
+            const basic = new THREE.MeshBasicMaterial({
+              map: m.map,
+              color: 0xffffff,
+              side: THREE.DoubleSide,
+            });
+            m.dispose();
+            return basic;
+          }
+          m.side = THREE.DoubleSide;
+          return m;
+        });
+        o.material = Array.isArray(o.material) ? converted : converted[0];
       }
     });
     scene.add(model);
@@ -398,7 +415,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   async function loadSemantic(repsData) {
     if (!repsData.semantic?.available) throw new Error('Semantic model not available');
     const { object } = await _loadPLY(repsData.semantic.url, 'Semantic Model', { asMesh: true });
-    // Override point material â€” colors embedded in PLY vertex colors
+    // Override point material — colors embedded in PLY vertex colors
     if (object.material && !object.isMesh) {
       object.material.vertexColors = true;
       object.material.size = 0.015;
@@ -425,9 +442,9 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     currentRepObject = object; window.__viewer_debug_obj = object;
     fitCamera(object);
 
-    const sup   = repsData.confidence.supported_face_ratio   != null ? (repsData.confidence.supported_face_ratio   * 100).toFixed(1) + '%' : 'â€”';
-    const weak  = repsData.confidence.weak_face_ratio        != null ? (repsData.confidence.weak_face_ratio        * 100).toFixed(1) + '%' : 'â€”';
-    const unobs = repsData.confidence.unobserved_face_ratio  != null ? (repsData.confidence.unobserved_face_ratio  * 100).toFixed(1) + '%' : 'â€”';
+    const sup   = repsData.confidence.supported_face_ratio   != null ? (repsData.confidence.supported_face_ratio   * 100).toFixed(1) + '%' : '—';
+    const weak  = repsData.confidence.weak_face_ratio        != null ? (repsData.confidence.weak_face_ratio        * 100).toFixed(1) + '%' : '—';
+    const unobs = repsData.confidence.unobserved_face_ratio  != null ? (repsData.confidence.unobserved_face_ratio  * 100).toFixed(1) + '%' : '—';
 
     const items = Object.entries(CONFIDENCE_PALETTE)
       .map(([k, v]) => `<div class="legend-item"><span class="legend-swatch" style="background:${v.color}"></span>${v.label}</div>`)
@@ -441,7 +458,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       <div class="legend-note" style="color:#aaa;font-size:10px;">Support evidence, not accuracy</div>`);
   }
 
-  // â”€â”€ Point size control â”€â”€
+  // ── Point size control ──
   let _pointSizeSlider = null;
   function _showPointSizeControl(mat, pointCount) {
     _removePointSizeControl();
@@ -459,7 +476,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     if (_pointSizeSlider) { _pointSizeSlider.remove(); _pointSizeSlider = null; }
   }
 
-  // â”€â”€ Measurement helpers â”€â”€
+  // ── Measurement helpers ──
   function _clearMeasure() {
     for (const o of [...annotations.children]) {
       annotations.remove(o);
@@ -575,7 +592,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
         console.warn(`Representation '${mode}' failed: ${err.message}`);
         disposeCurrentRepresentation();
         if (mode !== order[order.length - 1]) {
-          setLoading(`${mode} failed. Trying next representation�`);
+          setLoading(`${mode} failed. Trying next representation...`);
           await new Promise(r => setTimeout(r, 500));
         }
       }
@@ -598,7 +615,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       currentMode = mode;
     } catch (err) {
       if (mode === 'semantic' || mode === 'confidence') throw err;
-      setLoading(`${mode} failed: ${err.message}. Trying fallback�`);
+      setLoading(`${mode} failed: ${err.message}. Trying fallback...`);
       await new Promise(r => setTimeout(r, 600));
       await loadWithFallback(mode, reps);
     }
@@ -682,7 +699,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
               #endif
             ` + shader.fragmentShader.replace(
               '#include <dithering_fragment>',
-              `#include <dithering_fragment>\n#ifdef USE_HEATMAP\ngl_FragColor = mix(vec4(0.0, 1.0, 1.0, 1.0), vec4(vHeatmapColor, gl_FragColor.a), heatmapOpacity);\n#endif`
+              `#include <dithering_fragment>\n#ifdef USE_HEATMAP\ngl_FragColor = mix(gl_FragColor, vec4(vHeatmapColor, gl_FragColor.a), heatmapOpacity);\n#endif`
             );
             
             if (originalOnBeforeCompile) originalOnBeforeCompile(shader);
@@ -701,7 +718,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     });
   }
 
-  // Initial load â€” fallback chain starting from textured
+  // Initial load — fallback chain starting from textured
   await loadWithFallback('textured', reps);
 
   function setHeatmapOpacity(opacity) {
@@ -712,13 +729,23 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       }
     });
   }
+  function zoom(dir = 1) {
+    const offset = camera.position.clone().sub(controls.target);
+    const scale = dir > 0 ? 0.8 : 1.25;
+    offset.multiplyScalar(scale);
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  }
   function dispose() {
     disposed = true;
-    if (renderer) renderer.dispose();
+    if (renderer) {
+      renderer.dispose();
+      renderer.domElement?.remove();
+    }
     if (controls) controls.dispose();
     if (camController) camController.dispose();
   }
-  return { loadMode, setMode, clear: _clearMeasure, wireframe, resetView, applyHeatmapColors, setHeatmapOpacity, dispose };
+  return { loadMode, setMode, clear: _clearMeasure, wireframe, resetView, zoom, applyHeatmapColors, setHeatmapOpacity, dispose };
 }
 
 

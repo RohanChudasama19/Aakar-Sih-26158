@@ -189,13 +189,17 @@ def system_info():
 
 @app.get("/api/health")
 def health():
+    from .pipeline.colmap import resolve_colmap_executable
+
+    colmap_exe = resolve_colmap_executable()
+    has_semantic_onnx = (ROOT / "models" / "semantic" / "model.onnx").exists()
     return {
         "status": "ok",
         "queue": queue_health(),
         "capabilities": {
-            "colmap": shutil.which("colmap") is not None,
+            "colmap": colmap_exe is not None,
             "fbx": shutil.which("blender") is not None,
-            "segmentation": bool(os.getenv("SEGMENTATION_MODEL", "")),
+            "segmentation": bool(os.getenv("SEGMENTATION_MODEL", "")) or has_semantic_onnx,
             "custom_pt_allowed": os.getenv("ALLOW_TRUSTED_PT", "0") == "1",
         },
         "limits": {"max_upload_bytes": MAX_UPLOAD_BYTES},
@@ -225,10 +229,12 @@ async def submit(
     name: str = Form("Drone mission"),
     engine: str = Form("cpu"),
     max_frames: int = Form(180),
+    options: str | None = Form(None),
     imu: UploadFile | None = File(None),
     barometer: UploadFile | None = File(None),
     intrinsics: UploadFile | None = File(None),
         rtk: UploadFile | None = File(None),
+    checkpoints: UploadFile | None = File(None),
     segmentation: UploadFile | None = File(None),
     depth: UploadFile | None = File(None),
     project_id: str = Form("default-legacy-project"),
@@ -284,6 +290,16 @@ async def submit(
     inputs = directory / "inputs"
     inputs.mkdir(parents=True)
     opts = {"engine": engine, "max_frames": max_frames, "max_width": 960 if engine == "cpu" else 1600}
+    if options:
+        try:
+            parsed_opts = json.loads(options)
+            if isinstance(parsed_opts, dict):
+                if parsed_opts.get("profile") in ("FAST_QUALITY", "FAST", "BALANCED", "QUALITY"):
+                    opts["profile"] = parsed_opts["profile"]
+                if isinstance(parsed_opts.get("description"), str):
+                    opts["description"] = parsed_opts["description"]
+        except Exception:
+            pass
     remaining = MAX_UPLOAD_BYTES
     try:
         files = [
@@ -294,6 +310,7 @@ async def submit(
             (barometer, "barometer.csv"),
             (intrinsics, "intrinsics.json"),
             (rtk, "rtk.csv"),
+            (checkpoints, "checkpoints.csv"),
             (segmentation, "segmentation.pt"),
             (depth, "depth.onnx"),
         ]
@@ -307,9 +324,18 @@ async def submit(
                 )
         if (inputs / "gps.csv").exists():
             telemetry(inputs / "gps.csv")
-        metadata(inputs / "flight.json")
+        if (inputs / "flight.json").exists():
+            metadata(inputs / "flight.json")
+        else:
+            from app.schemas import derive_metadata_from_video
+
+            derive_metadata_from_video(inputs / ("video" + ext), mission_name=name.strip(), out_path=inputs / "flight.json")
         if (inputs / "intrinsics.json").exists():
             json.loads((inputs / "intrinsics.json").read_text())
+        if (inputs / "checkpoints.csv").exists():
+            from .pipeline.accuracy_validation import parse_checkpoint_csv
+
+            parse_checkpoint_csv(inputs / "checkpoints.csv")
         if segmentation:
             opts["segmentation_model"] = str(inputs / "segmentation.pt")
         elif os.getenv("SEGMENTATION_MODEL"):
@@ -1187,7 +1213,7 @@ def _fmt(v) -> str:
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-VALID_SPA_ROUTES = {"", "projects", "new", "workspace", "analytics", "quality", "models", "exports", "settings"}
+VALID_SPA_ROUTES = {"", "projects", "missions", "new", "workspace", "analytics", "quality", "models", "exports", "settings"}
 
 @app.get('/api/jobs/{jid}/heatmaps/{metric}')
 def get_heatmap_artifact(jid: str, metric: str):

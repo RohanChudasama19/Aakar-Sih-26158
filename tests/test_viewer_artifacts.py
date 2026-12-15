@@ -227,3 +227,18 @@ def test_generate_all_creates_viewer_artifacts_json(tmp_path):
     assert "confidence" in report
     assert "cameras" in report
     assert "semantic" in report
+
+
+def test_dense_display_preserves_density_on_tall_thin_shell(tmp_path):
+    """Thin 2D roof/facade shells in large 3D bounds must not collapse under voxel sizing."""
+    rng = np.random.default_rng(7)
+    x = rng.uniform(-40, 40, 20000)
+    y = rng.uniform(-40, 40, 20000)
+    z = 0.05 * x + rng.normal(0, 0.2, 20000)
+    z[:100] = rng.uniform(0, 35, 100)  # Sparse height outliers expanding 3D bbox volume
+    pts = np.column_stack([x, y, z]).astype(np.float32)
+    cols = np.full((len(pts), 3), 180, dtype=np.uint8)
+
+    result = generate_dense_display_ply(pts, cols, tmp_path, max_points=4000)
+    assert result["available"] is True
+    assert 1800 <= result["display_point_count"] <= 4000

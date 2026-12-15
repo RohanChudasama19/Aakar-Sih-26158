@@ -11,7 +11,8 @@ export default function NewMission() {
     project_id: 'default-legacy-project',
     name: 'New Reconstruction',
     description: '',
-    engine: 'fast_quality'
+    engine: 'fast_quality',
+    max_frames: 250
   });
   const [files, setFiles] = useState({
     video: null,
@@ -20,7 +21,8 @@ export default function NewMission() {
     imu: null,
     barometer: null,
     intrinsics: null,
-    rtk: null
+    rtk: null,
+    checkpoints: null
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -42,8 +44,8 @@ export default function NewMission() {
       setError('Project and Mission Name are required.');
       return;
     }
-    if (step === 2 && (!files.video || !files.gps || !files.flight)) {
-      setError('Video, GPS, and Flight Metadata are required.');
+    if (step === 2 && !files.video) {
+      setError('Drone video is required.');
       return;
     }
     setStep(s => s + 1);
@@ -56,25 +58,29 @@ export default function NewMission() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!files.video || !files.gps || !files.flight) return;
+    if (!files.video) return;
     
     setIsSubmitting(true);
     setError('');
     const fd = new FormData();
     fd.append('video', files.video);
-    fd.append('gps', files.gps);
-    fd.append('flight', files.flight);
+    if (files.gps) fd.append('gps', files.gps);
+    if (files.flight) fd.append('flight', files.flight);
 
     // Optional files (API expects specific names or ignores them)
     if (files.imu) fd.append('imu', files.imu);
     if (files.barometer) fd.append('barometer', files.barometer);
     if (files.intrinsics) fd.append('intrinsics', files.intrinsics);
     if (files.rtk) fd.append('rtk', files.rtk);
+    if (files.checkpoints) fd.append('checkpoints', files.checkpoints);
 
     fd.append('name', formData.name);
     fd.append('project_id', formData.project_id);
-    // Passing options as JSON string as expected by backend
-    fd.append('options', JSON.stringify({ engine: formData.engine, description: formData.description }));
+    const backendEngine = formData.engine === 'fast_c' ? 'cpu' : 'colmap';
+    const profile = formData.engine === 'fast_quality' ? 'FAST_QUALITY' : (formData.engine === 'colmap' ? 'QUALITY' : 'FAST');
+    fd.append('engine', backendEngine);
+    fd.append('max_frames', String(formData.max_frames));
+    fd.append('options', JSON.stringify({ engine: backendEngine, profile, description: formData.description }));
 
     try {
       const res = await fetch('/api/jobs', {
@@ -86,7 +92,7 @@ export default function NewMission() {
         navigate(`/missions/${data.id}`);
       } else {
         const err = await res.json();
-        setError(err.detail || 'Failed to submit mission');
+        setError(err.error?.message || err.detail || 'Failed to submit mission');
         setIsSubmitting(false);
       }
     } catch (err) {
@@ -163,13 +169,13 @@ export default function NewMission() {
                   <input type="file" hidden accept="video/mp4,video/quicktime" onChange={e => setFiles({...files, video: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.gps ? styles.hasFile : ''}`}>
-                  <h4>GPS Telemetry *</h4>
-                  <p>{files.gps ? files.gps.name : 'CSV Format'}</p>
+                  <h4>GPS Telemetry (Optional)</h4>
+                  <p>{files.gps ? files.gps.name : 'CSV Format (needed for GeoTIFF/LAS)'}</p>
                   <input type="file" hidden accept=".csv" onChange={e => setFiles({...files, gps: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.flight ? styles.hasFile : ''}`}>
-                  <h4>Flight Metadata *</h4>
-                  <p>{files.flight ? files.flight.name : 'JSON Format'}</p>
+                  <h4>Flight Metadata (Optional)</h4>
+                  <p>{files.flight ? files.flight.name : 'JSON Format (auto-derived if omitted)'}</p>
                   <input type="file" hidden accept=".json" onChange={e => setFiles({...files, flight: e.target.files[0]})} />
                 </label>
               </div>
@@ -188,8 +194,13 @@ export default function NewMission() {
                 </label>
                 <label className={`${styles.uploadArea} ${files.rtk ? styles.hasFile : ''}`}>
                   <h4>RTK Logs</h4>
-                  <p>{files.rtk ? files.rtk.name : '(Not fully processed)'}</p>
-                  <input type="file" hidden accept=".obs,.nav" onChange={e => setFiles({...files, rtk: e.target.files[0]})} />
+                  <p>{files.rtk ? files.rtk.name : 'CSV Correction Log'}</p>
+                  <input type="file" hidden accept=".csv,.obs,.nav" onChange={e => setFiles({...files, rtk: e.target.files[0]})} />
+                </label>
+                <label className={`${styles.uploadArea} ${files.checkpoints ? styles.hasFile : ''}`}>
+                  <h4>GCP / Checkpoints</h4>
+                  <p>{files.checkpoints ? files.checkpoints.name : 'CSV (for <= 1m accuracy)'}</p>
+                  <input type="file" hidden accept=".csv" onChange={e => setFiles({...files, checkpoints: e.target.files[0]})} />
                 </label>
               </div>
             </div>
@@ -203,34 +214,47 @@ export default function NewMission() {
               <div className={styles.engineOptions}>
                 <div 
                   className={`${styles.engineCard} ${formData.engine === 'fast_quality' ? styles.activeCard : ''}`}
-                  onClick={() => setFormData({...formData, engine: 'fast_quality'})}
+                  onClick={() => setFormData({...formData, engine: 'fast_quality', max_frames: 250})}
                 >
                   <Cpu size={24} />
                   <div>
-                    <h5>FAST_QUALITY V1 (Experimental)</h5>
-                    <p>Uses available GPU, balances speed and mesh quality.</p>
+                    <h5>FAST_QUALITY (COLMAP GPU)</h5>
+                    <p>Recommended for longer videos. Uses GPU COLMAP + PatchMatch with bounded frame budget.</p>
                   </div>
                 </div>
                 <div 
                   className={`${styles.engineCard} ${formData.engine === 'fast_c' ? styles.activeCard : ''}`}
-                  onClick={() => setFormData({...formData, engine: 'fast_c'})}
+                  onClick={() => setFormData({...formData, engine: 'fast_c', max_frames: 120})}
                 >
                   <Activity size={24} />
                   <div>
-                    <h5>FAST_C (Draft)</h5>
-                    <p>CPU fallback available. Fast, lower texture resolution.</p>
+                    <h5>CPU Fallback (Draft)</h5>
+                    <p>No GPU/COLMAP required. Faster draft reconstruction on CPU.</p>
                   </div>
                 </div>
                 <div 
                   className={`${styles.engineCard} ${formData.engine === 'colmap' ? styles.activeCard : ''}`}
-                  onClick={() => setFormData({...formData, engine: 'colmap'})}
+                  onClick={() => setFormData({...formData, engine: 'colmap', max_frames: 400})}
                 >
                   <CheckCircle size={24} />
                   <div>
-                    <h5>QUALITY (COLMAP)</h5>
-                    <p>Maximum detail. Requires heavy CUDA GPU and significant time.</p>
+                    <h5>HIGH QUALITY (COLMAP GPU)</h5>
+                    <p>Higher frame budget and dense resolution using CUDA GPU.</p>
                   </div>
                 </div>
+              </div>
+
+              <div className={styles.field} style={{ marginTop: '20px' }}>
+                <label>Max Frame Budget (Longer Videos: 150-400)</label>
+                <input
+                  type="number"
+                  min={10}
+                  max={1500}
+                  className={styles.input}
+                  value={formData.max_frames}
+                  onChange={e => setFormData({...formData, max_frames: Math.max(10, Math.min(1500, Number(e.target.value) || 180))})}
+                />
+                <span className={styles.helpText}>Controls how many keyframes are sampled evenly across the video for SfM/dense reconstruction.</span>
               </div>
             </div>
           )}
@@ -246,11 +270,12 @@ export default function NewMission() {
                 <h4 style={{ marginTop: '16px' }}>Attached Files:</h4>
                 <ul className={styles.fileList}>
                   <li>Video: {files.video?.name}</li>
-                  <li>GPS: {files.gps?.name}</li>
-                  <li>Flight: {files.flight?.name}</li>
+                  <li>GPS: {files.gps?.name || 'None (Relative 3D only)'}</li>
+                  <li>Flight: {files.flight?.name || 'Auto-derived from video'}</li>
                   {files.imu && <li>IMU: {files.imu.name}</li>}
                   {files.barometer && <li>Barometer: {files.barometer.name}</li>}
                   {files.rtk && <li>RTK: {files.rtk.name}</li>}
+                  {files.checkpoints && <li>Checkpoints/GCPs: {files.checkpoints.name}</li>}
                 </ul>
               </div>
               <div className={styles.warningBox}>

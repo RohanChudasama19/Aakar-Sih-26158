@@ -117,6 +117,46 @@ def metadata(path: Path) -> Dict[str, Any]:
     return m
 
 
+def derive_metadata_from_video(
+    video_path: Path, mission_name: str = "Video Mission", out_path: Optional[Path] = None
+) -> Dict[str, Any]:
+    """Derive a valid flight metadata dict directly from a decoded video for RELATIVE mode."""
+    import cv2
+    from datetime import datetime, timedelta, timezone
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise ValueError("Cannot decode uploaded video to derive metadata")
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    cap.release()
+    if fps <= 0 or count < 3 or w <= 0 or h <= 0:
+        raise ValueError(f"Invalid video stream ({w}x{h}, {count} frames, {fps} fps)")
+
+    duration_sec = count / fps
+    start_dt = datetime.now(timezone.utc)
+    end_dt = start_dt + timedelta(seconds=duration_sec)
+    meta = {
+        "mission_name": mission_name or "Video Mission",
+        "drone_model": "Video Only (Unregistered)",
+        "camera_sensor": "Auto-derived from video",
+        "video_file": video_path.name,
+        "video_resolution": f"{w}x{h}",
+        "video_fps": fps,
+        "video_duration_sec": duration_sec,
+        "home_point": {"latitude": 0.0, "longitude": 0.0, "altitude_m": 0.0},
+        "start_time_utc": start_dt.isoformat().replace("+00:00", "Z"),
+        "end_time_utc": end_dt.isoformat().replace("+00:00", "Z"),
+        "camera_intrinsics": {},
+        "derived_from_video": True,
+    }
+    if out_path is not None:
+        out_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
 def intrinsics(meta: Dict[str, Any], width: int, height: int, override: Optional[Dict[str, Any]] = None) -> CameraModel:
     if override:
         source = CalibrationSource.PROVIDED_CALIBRATION

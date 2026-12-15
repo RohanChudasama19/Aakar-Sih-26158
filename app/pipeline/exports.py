@@ -22,6 +22,19 @@ def hash_file(filepath):
     return sha256_hash.hexdigest()
 
 
+def _loaded_has_geometry(loaded) -> bool:
+    """Return True if a trimesh.load() result (Scene, Trimesh, or sequence) contains non-empty geometry."""
+    if isinstance(loaded, trimesh.Scene):
+        return len(loaded.geometry) > 0 and any(
+            len(getattr(geom, "vertices", [])) > 0 for geom in loaded.geometry.values()
+        )
+    if isinstance(loaded, (list, tuple)):
+        return any(_loaded_has_geometry(item) for item in loaded)
+    if hasattr(loaded, "vertices"):
+        return len(loaded.vertices) > 0
+    return False
+
+
 class ExportManager:
     def __init__(self, out_dir, geo):
         self.out_dir = Path(out_dir)
@@ -123,7 +136,7 @@ class ExportManager:
         # Validate GLB
         try:
             check = trimesh.load(glb_path)
-            if len(check.geometry) == 0:
+            if not _loaded_has_geometry(check):
                 self.log_file(glb_path, "GLB", status="FAILED_VALIDATION: Empty geometry")
             else:
                 self.log_file(glb_path, "GLB")
@@ -135,7 +148,7 @@ class ExportManager:
         mesh.export(gltf_path)
         try:
             check_gltf = trimesh.load(gltf_path)
-            if len(check_gltf.geometry) == 0:
+            if not _loaded_has_geometry(check_gltf):
                 self.log_file(gltf_path, "GLTF", status="FAILED_VALIDATION: Empty geometry")
             else:
                 self.log_file(gltf_path, "GLTF")
@@ -158,29 +171,22 @@ class ExportManager:
                 mtl_path = obj_path.with_suffix(".mtl")
                 if mtl_path.exists():
                     shutil.copy2(mtl_path, tmp / mtl_path.name)
-                    # Check MTL for absolute paths
                     mtl_content = mtl_path.read_text(encoding="utf8")
-                    if (
-                        "C:\\" in mtl_content
-                        or "c:\\" in mtl_content.lower()
-                        or "/" in mtl_content
-                        and "://" not in mtl_content
-                    ):
-                        # Forward slashes might just be relative directories, but absolute paths on Linux start with /
-                        # Let's just do a naive check for absolute paths
-                        lines = mtl_content.splitlines()
-                        for line in lines:
-                            if line.strip().startswith("map_Kd"):
-                                tex = line.strip().split()[-1]
-                                if Path(tex).is_absolute():
-                                    raise ValueError("Absolute path found in MTL: " + tex)
-                                tex_path = out_mesh / tex
-                                if tex_path.exists():
-                                    shutil.copy2(tex_path, tmp / tex)
+                    for line in mtl_content.splitlines():
+                        stripped = line.strip()
+                        if stripped.startswith("map_Kd"):
+                            tex = stripped.split(maxsplit=1)[1].strip()
+                            if Path(tex).is_absolute() or (len(tex) >= 2 and tex[1] == ":"):
+                                raise ValueError("Absolute path found in MTL: " + tex)
+                            tex_path = out_mesh / tex
+                            if tex_path.exists():
+                                dst_tex = tmp / tex
+                                dst_tex.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(tex_path, dst_tex)
 
                 # Verify it loads from temp dir
                 check_obj = trimesh.load(tmp / obj_path.name)
-                if len(check_obj.geometry) == 0:
+                if not _loaded_has_geometry(check_obj):
                     self.log_file(obj_path, "OBJ", status="FAILED_VALIDATION: Empty geometry")
                 else:
                     self.log_file(obj_path, "OBJ")
@@ -276,16 +282,6 @@ class ExportManager:
         manifest_path.write_text(json.dumps(self.manifest, indent=2))
 
         deliverables_matrix = [
-            {
-                "Format": "GLTF",
-                "Available": "GLTF" in self.manifest["validation_results"],
-                "Verified": self.manifest["validation_results"].get("GLTF", "") == "VERIFIED",
-                "Metric requirement": False,
-                "CRS": False,
-                "Texture": True,
-                "Semantics": False,
-                "Purpose": "Web Interoperability",
-            },
             {
                 "Format": "GLB",
                 "Available": "GLB" in self.manifest["validation_results"],

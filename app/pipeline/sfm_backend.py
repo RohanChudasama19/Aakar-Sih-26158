@@ -209,10 +209,19 @@ class COLMAPBackend(SfMBackend):
                 "--GlobalMapper.ba_refine_extra_params",
                 refine_extra,
                 "--GlobalMapper.ba_ceres_max_num_iterations",
-                "30",
+                "60",
                 "--GlobalMapper.skip_retriangulation",
-                "1",
+                "0",
             ]
+            if self.capabilities["cuda_available"]:
+                mapper_cmd.extend(
+                    [
+                        "--GlobalMapper.gp_use_gpu",
+                        "1",
+                        "--GlobalMapper.ba_ceres_use_gpu",
+                        "1",
+                    ]
+                )
         elif profile.mapper_strategy == "HIERARCHICAL":
             mapper_cmd = [
                 colmap_exe,
@@ -240,25 +249,39 @@ class COLMAPBackend(SfMBackend):
                 "0",
                 "--Mapper.ba_refine_extra_params",
                 refine_extra,
+                "--Mapper.ba_global_frames_ratio",
+                "1.2",
+                "--Mapper.ba_global_max_num_iterations",
+                "40",
+                "--Mapper.ba_local_max_num_iterations",
+                "25",
+                "--Mapper.ba_global_max_refinements",
+                "3",
             ]
-            if profile.name == "FAST":
-                mapper_cmd.extend(
-                    [
-                        "--Mapper.ba_global_max_num_iterations",
-                        "30",
-                        "--Mapper.ba_local_max_num_iterations",
-                        "20",
-                        "--Mapper.ba_global_max_refinements",
-                        "2",
-                    ]
-                )
+            if self.capabilities["cuda_available"]:
+                mapper_cmd.extend(["--Mapper.ba_use_gpu", "1"])
 
         if self.capabilities["caspar_available"]:
             if profile.mapper_strategy != "GLOBAL_FAST":
                 mapper_cmd.extend(["--Mapper.ba_backend", "CASPAR"])
 
-        # Execute Mapping
-        colmap.run(mapper_cmd, work)
+        # Execute Mapping with live progress parsing from COLMAP log stream
+        import re
+
+        total_frames = max(1, len(info.get("frames", [])))
+        last_reported = [0]
+        reg_pattern = re.compile(r"num_reg_frames=(\d+)")
+
+        def _on_mapper_line(line: str):
+            m = reg_pattern.search(line)
+            if m:
+                reg_n = int(m.group(1))
+                if reg_n >= last_reported[0] + 5 or reg_n == total_frames:
+                    last_reported[0] = reg_n
+                    pct = min(39.0, 32.0 + 7.0 * reg_n / total_frames)
+                    progress_callback(pct, f"COLMAP {profile.mapper_strategy}: registered {reg_n}/{total_frames} frames")
+
+        colmap.run(mapper_cmd, work, on_line=_on_mapper_line)
 
         # 4. Model Selection and Conversion
         progress_callback(40, "COLMAP model conversion and metric parsing")
@@ -273,7 +296,7 @@ class COLMAPBackend(SfMBackend):
         textdir.mkdir(exist_ok=True)
         colmap.run(
             [
-                r"C:\Tools\COLMAP\COLMAP.bat",
+                colmap_exe,
                 "model_converter",
                 "--input_path",
                 best_model_path,

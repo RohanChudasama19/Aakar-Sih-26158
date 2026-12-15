@@ -1,7 +1,7 @@
 import logging
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -28,11 +28,11 @@ class UAVidClass(int, Enum):
     CLUTTER = 0  # [0, 0, 0]
     BUILDING = 1  # [128, 0, 0]
     ROAD = 2  # [128, 64, 128]
-    STATIC_CAR = 3  # [192, 0, 192]
-    TREE = 4  # [0, 128, 0]
-    LOW_VEGETATION = 5  # [128, 128, 0]
-    HUMAN = 6  # [64, 64, 0]
-    MOVING_CAR = 7  # [64, 0, 128]
+    TREE = 3  # [0, 128, 0]
+    LOW_VEGETATION = 4  # [128, 128, 0]
+    MOVING_CAR = 5  # [64, 0, 128]
+    STATIC_CAR = 6  # [192, 0, 192]
+    HUMAN = 7  # [64, 64, 0]
 
 
 UAVID_TO_AAKAR = {
@@ -48,17 +48,22 @@ UAVID_TO_AAKAR = {
 
 
 class SemanticPipeline:
-    def __init__(self, model_path: Optional[Path] = None):
+    def __init__(self, model_path: Optional[Union[str, Path]] = None):
         self.state = SemanticBackendState.MODEL_UNAVAILABLE
-        self.model_path = model_path
+        resolved_path: Optional[Path] = Path(model_path) if model_path is not None else None
+        if resolved_path is not None and not resolved_path.is_absolute() and not resolved_path.exists():
+            repo_candidate = Path(__file__).resolve().parents[2] / resolved_path
+            if repo_candidate.exists():
+                resolved_path = repo_candidate
+        self.model_path = resolved_path
         self.session = None
         self.input_name = ""
         self.output_name = ""
         self.device = "cpu"
         self.inference_time_ms = 0.0
 
-        if model_path is not None and model_path.exists():
-            self._load_onnx_model(model_path)
+        if resolved_path is not None and resolved_path.exists():
+            self._load_onnx_model(resolved_path)
         else:
             logger.warning("ONNX model not found. Defaulting to HEURISTIC_FALLBACK.")
             self.state = SemanticBackendState.HEURISTIC_FALLBACK
@@ -125,9 +130,11 @@ class SemanticPipeline:
         t0 = time.monotonic()
         h, w = image_np.shape[:2]
 
-        # Standard torchvision normalization
+        # Standard torchvision normalization (must stay float32 for ONNX tensor(float) input)
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
         input_tensor = cv2.resize(image_np, (1024, 512)).astype(np.float32) / 255.0
-        input_tensor = (input_tensor - np.array([0.485, 0.456, 0.406])) / np.array([0.229, 0.224, 0.225])
+        input_tensor = ((input_tensor - mean) / std).astype(np.float32)
         input_tensor = np.transpose(input_tensor, (2, 0, 1))  # C, H, W
         input_tensor = np.expand_dims(input_tensor, axis=0)  # 1, C, H, W
 
@@ -135,7 +142,9 @@ class SemanticPipeline:
         outputs = self.session.run([self.output_name], {self.input_name: input_tensor})
         logits = outputs[0][0]  # C, H, W
 
-        probs = np.exp(logits) / np.sum(np.exp(logits), axis=0, keepdims=True)
+        logits_shifted = logits - np.max(logits, axis=0, keepdims=True)
+        exp_logits = np.exp(logits_shifted)
+        probs = exp_logits / np.sum(exp_logits, axis=0, keepdims=True)
         class_idx = np.argmax(probs, axis=0).astype(np.uint8)
         confidence = np.max(probs, axis=0).astype(np.float32)
 
@@ -227,12 +236,10 @@ class SemanticPipeline:
         support = np.zeros(N, dtype=np.int32)
 
         for c_obs, conf_obs in zip(class_observations, conf_observations):
-            valid_mask = conf_obs > 0
-            support[valid_mask] += 1
-            # Add confidence to the voted class
-            for i in range(N):
-                if valid_mask[i]:
-                    votes[i, c_obs[i]] += conf_obs[i]
+            valid_mask = (conf_obs > 0) & (c_obs < num_classes)
+            if np.any(valid_mask):
+                support[valid_mask] += 1
+                np.add.at(votes, (np.flatnonzero(valid_mask), c_obs[valid_mask]), conf_obs[valid_mask])
 
         fused_classes = np.argmax(votes, axis=1).astype(np.uint8)
 

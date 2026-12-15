@@ -58,3 +58,42 @@ def test_shared_token_protects_api(monkeypatch):
     with TestClient(app) as c:
         assert c.get("/api/health").status_code == 401
         assert c.get("/api/health", headers={"Authorization": "Bearer test-secret"}).status_code == 200
+
+
+def test_job_options_profile_persisted(monkeypatch):
+    import json
+    import uuid
+    import app.main as main
+    from app.db import Job, Session
+
+    monkeypatch.setattr(main.local_pool, "submit", lambda *a, **kw: None)
+    flight_json = json.dumps(
+        {
+            "mission_name": "FastQuality",
+            "drone_model": "DJI",
+            "camera_sensor": "CMOS",
+            "video_file": "clip.mp4",
+            "video_resolution": [1920, 1080],
+            "video_fps": 30,
+            "video_duration_sec": 10.0,
+            "home_point": {"latitude": 22.9, "longitude": 72.3, "altitude_m": 50.0},
+            "start_time_utc": "2026-01-01T00:00:00Z",
+            "end_time_utc": "2026-01-01T00:00:10Z",
+            "camera_intrinsics": {},
+        }
+    ).encode()
+    gps_csv = (ROOT / "samples/gps.csv").read_bytes()
+    with TestClient(app) as c:
+        r = c.post(
+            "/api/jobs",
+            files={"video": ("clip.mp4", b"fakevideo"), "gps": ("gps.csv", gps_csv), "flight": ("flight.json", flight_json)},
+            data={"engine": "colmap", "max_frames": "250", "options": json.dumps({"profile": "FAST_QUALITY"})},
+        )
+        assert r.status_code == 202
+        jid = r.json()["id"]
+        with Session() as s:
+            job = s.get(Job, jid)
+            assert job.options["engine"] == "colmap"
+            assert job.options["profile"] == "FAST_QUALITY"
+            assert job.options["max_frames"] == 250
+            assert job.options["max_width"] == 1600

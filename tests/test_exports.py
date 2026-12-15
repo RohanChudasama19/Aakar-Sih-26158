@@ -50,8 +50,18 @@ def test_export_manager_validates_and_manifests(dummy_data):
         # Verify validation states
         assert manifest["validation_results"]["PLY_METRIC"] == "VERIFIED"
         assert manifest["validation_results"]["GLB"] == "VERIFIED"
+        assert manifest["validation_results"]["GLTF"] == "VERIFIED"
+        assert manifest["validation_results"]["OBJ"] == "VERIFIED"
         assert manifest["validation_results"]["LAS"] == "VERIFIED"
         assert manifest["validation_results"]["GeoTIFF_DSM"] == "VERIFIED"
+
+        # Verify deliverables_matrix has no duplicate formats (e.g. duplicate GLTF)
+        import json
+
+        matrix = json.loads((out / "reports/deliverables_matrix.json").read_text())
+        formats = [row["Format"] for row in matrix]
+        assert len(formats) == len(set(formats))
+        assert set(formats) == {"GLB", "GLTF", "OBJ", "PLY", "LAS", "GeoTIFF", "FBX"}
 
         # Roundtrip LAS
         las_path = out / "pointcloud/cloud.las"
@@ -78,3 +88,39 @@ def test_export_manager_validates_and_manifests(dummy_data):
         # 1->2 (Ground), 2->11 (Road), 3->6 (Building), 6->1 (Infrastructure)
         expected_classes = [2, 11, 6, 1]
         np.testing.assert_array_equal(las_data.classification, expected_classes)
+
+
+def test_export_mesh_handles_trimesh_and_scene_load(monkeypatch, dummy_data):
+    _, _, _, mesh, geo = dummy_data
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        manager = ExportManager(out, geo)
+        real_load = trimesh.load
+
+        def load_as_trimesh(path, *args, **kwargs):
+            loaded = real_load(path, *args, **kwargs)
+            if isinstance(loaded, trimesh.Scene) and loaded.geometry:
+                return next(iter(loaded.geometry.values()))
+            return loaded
+
+        monkeypatch.setattr(trimesh, "load", load_as_trimesh)
+        manager.export_mesh(mesh)
+        manifest = manager.finalize()
+
+        assert manifest["validation_results"]["GLB"] == "VERIFIED"
+        assert manifest["validation_results"]["GLTF"] == "VERIFIED"
+        assert manifest["validation_results"]["OBJ"] == "VERIFIED"
+
+
+def test_export_mesh_flags_empty_trimesh(monkeypatch, dummy_data):
+    _, _, _, mesh, geo = dummy_data
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        manager = ExportManager(out, geo)
+        monkeypatch.setattr(trimesh, "load", lambda *args, **kwargs: trimesh.Trimesh())
+        manager.export_mesh(mesh)
+        manifest = manager.finalize()
+
+        assert manifest["validation_results"]["GLB"] == "FAILED_VALIDATION: Empty geometry"
+        assert manifest["validation_results"]["GLTF"] == "FAILED_VALIDATION: Empty geometry"
+        assert manifest["validation_results"]["OBJ"] == "FAILED_VALIDATION: Empty geometry"

@@ -45,19 +45,27 @@ const Exports = () => {
   }
 
   const exportFormats = [
-    { name: 'Dense Point Cloud (PLY)', key: 'dense', path: 'representations/scene_dense.ply' },
-    { name: 'Textured Mesh (GLB)', key: 'textured', path: 'representations/scene_textured.glb' },
-    { name: 'Geometry Mesh (PLY)', key: 'mesh', path: 'representations/scene_mesh.ply' },
-    { name: 'Cameras (JSON)', key: 'cameras', path: 'representations/cameras.json' },
-    { name: 'Quality Report (JSON)', key: 'report', path: 'viewer_artifacts.json' },
-    { name: 'High-Res Texture (PNG)', key: 'texture', path: 'representations/scene_textured_texture_atlas_final.png' },
-    { name: 'FBX Model', key: 'fbx', path: 'representations/scene.fbx' },
-    { name: 'LAS Point Cloud', key: 'las', path: 'representations/scene_dense.las' },
-    { name: 'Digital Surface Model (GeoTIFF)', key: 'dsm', path: 'representations/dsm.tif' },
-    { name: 'Orthomosaic (GeoTIFF)', key: 'ortho', path: 'representations/ortho.tif' },
+    { name: 'Dense Point Cloud (PLY)', key: 'dense', paths: ['pointcloud/cloud_metric.ply', 'pointcloud/cloud_relative.ply', 'dense_filtered.ply'] },
+    { name: 'Textured Mesh (GLB)', key: 'textured', paths: ['mesh/model.glb'] },
+    { name: 'Interchange Mesh (GLTF)', key: 'gltf', paths: ['mesh/model.gltf'] },
+    { name: 'Wavefront Mesh (OBJ)', key: 'obj', paths: ['mesh/model.obj'] },
+    { name: 'Semantic Mesh (PLY)', key: 'semantic', paths: ['semantic/semantic_mesh.ply', 'semantic_mesh.ply'] },
+    { name: 'Cameras (JSON)', key: 'cameras', paths: ['sparse/cameras.json'] },
+    { name: 'Deliverables Matrix (JSON)', key: 'matrix', paths: ['reports/deliverables_matrix.json'] },
+    { name: 'Mission Report (JSON)', key: 'report', paths: ['mission_report.json'] },
+    { name: 'FBX Model', key: 'fbx', paths: ['mesh/model.fbx'] },
+    { name: 'LAS Point Cloud', key: 'las', paths: ['pointcloud/cloud.las'] },
+    { name: 'Digital Surface Model (GeoTIFF)', key: 'dsm', paths: ['geospatial/dsm.tif'] },
+    { name: 'Orthomosaic (GeoTIFF)', key: 'ortho', paths: ['geospatial/ortho.tif'] },
   ];
 
-  const getFile = (path) => files.find(f => f.name === path || f.name.replace(/\\/g, '/') === path);
+  const getFile = (paths) => {
+    for (const candidate of paths) {
+      const match = files.find(f => f.name === candidate || f.name.replace(/\\/g, '/') === candidate);
+      if (match) return match;
+    }
+    return null;
+  };
 
   const formatBytes = (bytes) => {
     if (!bytes) return '0 B';
@@ -79,8 +87,9 @@ const Exports = () => {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
         {exportFormats.map(fmt => {
-          const fileData = getFile(fmt.path);
+          const fileData = getFile(fmt.paths);
           const isAvailable = !!fileData && fileData.bytes > 0;
+          const displayName = (fileData?.name || fmt.paths[0]).split('/').pop();
           
           return (
             <div key={fmt.key} className={styles.missionCard} style={{ padding: '24px', backgroundColor: 'var(--bg-card)' }}>
@@ -91,7 +100,7 @@ const Exports = () => {
               
               <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 16px 0', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Filename</span> <span style={{ color: 'var(--text-primary)' }}>{fmt.path.split('/').pop()}</span>
+                  <span>Filename</span> <span style={{ color: 'var(--text-primary)' }}>{displayName}</span>
                 </li>
                 <li style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Size</span> <span style={{ color: 'var(--text-primary)' }}>{isAvailable ? formatBytes(fileData.bytes) : 'N/A'}</span>

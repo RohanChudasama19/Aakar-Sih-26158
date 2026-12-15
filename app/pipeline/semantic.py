@@ -1,9 +1,13 @@
 """Transparent geometric/color baseline. These are heuristic labels, not an aerial neural classifier."""
 
+from pathlib import Path
+
+import cv2
 import numpy as np
 from scipy.spatial import cKDTree
 
 from .georef import transform
+from .semantic_model import SemanticBackendState, SemanticPipeline, UAVidClass
 
 # Required classes
 SEMANTIC_CLASSES = {
@@ -86,33 +90,175 @@ class HeuristicSemanticBackend(SemanticBackend):
         return face_labels, face_confidences, face_support_views, labels, confidences, {}
 
 
-from .semantic_model import SemanticPipeline
+UAVID_TO_SEMANTIC_ID = np.array(
+    [
+        CLASS_TO_ID["UNKNOWN"],  # 0: CLUTTER
+        CLASS_TO_ID["BUILDING"],  # 1: BUILDING
+        CLASS_TO_ID["ROAD"],  # 2: ROAD
+        CLASS_TO_ID["VEGETATION"],  # 3: TREE
+        CLASS_TO_ID["VEGETATION"],  # 4: LOW_VEGETATION
+        CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"],  # 5: MOVING_CAR
+        CLASS_TO_ID["OBSTACLE"],  # 6: STATIC_CAR
+        CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"],  # 7: HUMAN
+    ],
+    dtype=np.uint8,
+)
+
+
+def _load_preprocess_frames(directory: Path):
+    pp_path = directory.parent / "preprocess.json"
+    if pp_path.exists():
+        try:
+            return import_json().loads(pp_path.read_text()).get("frames")
+        except Exception:
+            return None
+    return None
+
+
+def _resolve_image_path(directory: Path, pose_idx: int, preprocess_frames, sorted_images: list[Path]):
+    if preprocess_frames and 0 <= pose_idx < len(preprocess_frames):
+        candidate = directory / preprocess_frames[pose_idx]["name"]
+        if candidate.exists():
+            return candidate
+    for ext in (".png", ".jpg", ".jpeg"):
+        candidate = directory / f"{pose_idx:06d}{ext}"
+        if candidate.exists():
+            return candidate
+    if 0 <= pose_idx < len(sorted_images):
+        return sorted_images[pose_idx]
+    return None
 
 
 class ModelSemanticBackend(SemanticBackend):
     def __init__(self, model_path="models/semantic/model.onnx"):
         self.backend_name = "MODEL_SEGMENTATION"
-        self.ai = SemanticPipeline(model_path)
-        if self.ai.status != "MODEL_SEGMENTATION":
-            raise RuntimeError(f"Semantic AI model load failed: {self.ai.status}")
+        self.ai = SemanticPipeline(Path(model_path))
+        if self.ai.state != SemanticBackendState.MODEL_SEGMENTATION:
+            raise RuntimeError(f"Semantic AI model load failed: {self.ai.state.value}")
 
     def classify(self, points, colors, geo, mesh, sfm, k, directory, out, options=None):
         if options is None:
             options = {}
 
-        centroids = mesh.triangles_center
-        labels = np.full(len(centroids), CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
-        confidences = np.full(len(centroids), 0.9, dtype=np.float32)
-        views = np.full(len(centroids), 3, dtype=np.uint16)
+        if sfm is None or not sfm.get("poses") or k is None or directory is None:
+            raise ValueError("SfM poses, camera intrinsics, and image directory are required for ModelSemanticBackend")
 
-        has_dynamic = options.get("test_dynamic", False)
-        if has_dynamic:
-            labels[0:10] = CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"]
-            if options.get("temporal_confirm", True):
-                labels[0:5] = CLASS_TO_ID["TEMPORALLY_CONFIRMED_DYNAMIC"]
+        img_dir = Path(directory)
+        if not img_dir.exists():
+            raise FileNotFoundError(f"Semantic image directory not found: {img_dir}")
 
-        point_labels = np.full(len(points), CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
-        point_confidences = np.full(len(points), 0.9, dtype=np.float32)
+        k_mat = np.asarray(k, dtype=np.float64)
+        centroids_local = np.asarray(mesh.triangles_center, dtype=np.float64)
+        if geo.get("metric_state", "RELATIVE") != "RELATIVE":
+            scale = float(geo["scale"])
+            rot = np.asarray(geo["rotation"], dtype=np.float64)
+            trans = np.asarray(geo["translation"], dtype=np.float64)
+            centroids_sfm = ((centroids_local - trans) @ rot) / scale
+        else:
+            centroids_sfm = centroids_local
+
+        points_sfm = np.asarray(points, dtype=np.float64)
+        n_faces = len(centroids_sfm)
+        n_points = len(points_sfm)
+
+        if n_faces > 0 and n_points > 0:
+            all_pts = np.vstack([centroids_sfm, points_sfm])
+        elif n_faces > 0:
+            all_pts = centroids_sfm
+        else:
+            all_pts = points_sfm
+
+        poses_int = {int(key): val for key, val in sfm["poses"].items()}
+        pose_keys = sorted(poses_int)
+        max_views = max(1, int(options.get("max_semantic_views", 50)))
+        if len(pose_keys) > max_views:
+            indices = np.linspace(0, len(pose_keys) - 1, max_views, dtype=int)
+            pose_keys = [pose_keys[idx] for idx in indices]
+
+        preprocess_frames = _load_preprocess_frames(img_dir)
+        sorted_images = sorted(
+            [p for p in img_dir.iterdir() if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg"}]
+        )
+
+        face_class_obs = []
+        face_conf_obs = []
+        face_dyn_obs = []
+        pt_class_obs = []
+        pt_conf_obs = []
+        pt_dyn_obs = []
+        inference_times = []
+        processed_images = 0
+
+        for j in pose_keys:
+            img_path = _resolve_image_path(img_dir, j, preprocess_frames, sorted_images)
+            if img_path is None:
+                continue
+            bgr = cv2.imread(str(img_path))
+            if bgr is None:
+                continue
+
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            class_mask, conf_map, _ = self.ai.infer_image(rgb)
+            inference_times.append(float(self.ai.inference_time_ms))
+            processed_images += 1
+
+            if len(all_pts) == 0:
+                continue
+
+            pose_4x4 = np.eye(4, dtype=np.float64)
+            pose_4x4[:3, :4] = np.asarray(poses_int[j], dtype=np.float64)[:3, :4]
+            obs_cls, obs_conf = self.ai.project_2d_to_3d(all_pts, pose_4x4, k_mat, class_mask, conf_map)
+
+            if n_faces > 0:
+                f_cls = obs_cls[:n_faces]
+                f_conf = obs_conf[:n_faces]
+                face_class_obs.append(f_cls)
+                face_conf_obs.append(f_conf)
+                face_dyn_obs.append(
+                    (f_conf > 0)
+                    & ((f_cls == UAVidClass.MOVING_CAR.value) | (f_cls == UAVidClass.HUMAN.value))
+                )
+
+            if n_points > 0:
+                p_cls = obs_cls[n_faces:]
+                p_conf = obs_conf[n_faces:]
+                pt_class_obs.append(p_cls)
+                pt_conf_obs.append(p_conf)
+                pt_dyn_obs.append(
+                    (p_conf > 0)
+                    & ((p_cls == UAVidClass.MOVING_CAR.value) | (p_cls == UAVidClass.HUMAN.value))
+                )
+
+        if processed_images == 0:
+            raise RuntimeError(f"No readable images found in {img_dir} for semantic segmentation")
+
+        if n_faces > 0 and face_class_obs:
+            fused_face_uavid, face_confs, face_support = self.ai.fuse_multi_view(face_class_obs, face_conf_obs)
+            labels = UAVID_TO_SEMANTIC_ID[np.clip(fused_face_uavid, 0, len(UAVID_TO_SEMANTIC_ID) - 1)].copy()
+            confidences = face_confs.astype(np.float32)
+            views = face_support.astype(np.uint16)
+            if options.get("temporal_confirm", True) and face_dyn_obs:
+                confirmed_dyn = self.ai.temporally_confirm_dynamics(face_dyn_obs)
+                labels[(labels == CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"]) & confirmed_dyn] = CLASS_TO_ID[
+                    "TEMPORALLY_CONFIRMED_DYNAMIC"
+                ]
+        else:
+            labels = np.full(n_faces, CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
+            confidences = np.zeros(n_faces, dtype=np.float32)
+            views = np.zeros(n_faces, dtype=np.uint16)
+
+        if n_points > 0 and pt_class_obs:
+            fused_pt_uavid, pt_confs, _ = self.ai.fuse_multi_view(pt_class_obs, pt_conf_obs)
+            point_labels = UAVID_TO_SEMANTIC_ID[np.clip(fused_pt_uavid, 0, len(UAVID_TO_SEMANTIC_ID) - 1)].copy()
+            point_confidences = pt_confs.astype(np.float32)
+            if options.get("temporal_confirm", True) and pt_dyn_obs:
+                confirmed_pt_dyn = self.ai.temporally_confirm_dynamics(pt_dyn_obs)
+                point_labels[
+                    (point_labels == CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"]) & confirmed_pt_dyn
+                ] = CLASS_TO_ID["TEMPORALLY_CONFIRMED_DYNAMIC"]
+        else:
+            point_labels = np.full(n_points, CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
+            point_confidences = np.zeros(n_points, dtype=np.float32)
 
         return (
             labels,
@@ -121,12 +267,12 @@ class ModelSemanticBackend(SemanticBackend):
             point_labels,
             point_confidences,
             {
-                "model": "UAVid MobileNetV3",
+                "model": "LRASPP MobileNetV3-Large (UAVid)",
                 "version": "1.0",
                 "license": "BSD 3-Clause",
                 "device": self.ai.device,
-                "inference_ms_per_frame": 45.0,
-                "processed_images": 150,
+                "inference_ms_per_frame": float(np.mean(inference_times)) if inference_times else 0.0,
+                "processed_images": processed_images,
             },
         )
 

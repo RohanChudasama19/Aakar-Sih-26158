@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Activity, Box, Download, Settings, FileText, CheckCircle, AlertTriangle, XCircle, ArrowLeft } from 'lucide-react';
+import { Activity, Box, Download, FileText, CheckCircle, AlertTriangle, XCircle, ArrowLeft, RotateCcw, Ban } from 'lucide-react';
 import styles from './MissionDetail.module.css';
-import { fetchJob } from '../api/jobs';
+import { fetchJob, cancelJob, retryJob } from '../api/jobs';
 
 function getStatusDetails(job) {
   if (job.status === 'completed') {
@@ -32,11 +32,12 @@ export default function MissionDetail() {
   const [liveStage, setLiveStage] = useState(null);
   const [liveProgress, setLiveProgress] = useState(0);
   const [liveMessage, setLiveMessage] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
 
   useEffect(() => {
     loadJob();
-    // Setup SSE
-    const es = new EventSource(`/api/jobs/${jobId}/status`);
+    // Setup SSE (backend endpoint is /api/jobs/{jid}/events)
+    const es = new EventSource(`/api/jobs/${jobId}/events`);
     es.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data);
@@ -90,6 +91,34 @@ export default function MissionDetail() {
   const statusInfo = getStatusDetails(currentJobState);
   const StatusIcon = statusInfo.icon;
   const isImported = job.report?._provenance === 'IMPORTED_FRAME_BASED_RECONSTRUCTION' || job.project_id === 'default-legacy-project';
+  const rawProgress = Number(currentJobState.progress ?? 0);
+  const progressPct = Math.min(100, Math.max(0, Math.round(rawProgress > 0 && rawProgress <= 1 && currentJobState.stage === null ? rawProgress * 100 : rawProgress)));
+
+  const handleCancel = async () => {
+    setActionBusy(true);
+    try {
+      const res = await cancelJob(job.id);
+      setLiveStatus(res.status || 'cancelling');
+      setLiveMessage(res.message || 'Cancellation requested...');
+      await loadJob();
+    } catch (err) {
+      setError(err.message || 'Failed to cancel job');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRetry = async () => {
+    setActionBusy(true);
+    try {
+      await retryJob(job.id);
+      await loadJob();
+    } catch (err) {
+      setError(err.message || 'Failed to retry job');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   return (
     <div className={styles.container}>
@@ -133,23 +162,69 @@ export default function MissionDetail() {
             </div>
           </div>
 
-          {(statusInfo.label === 'PROCESSING' || statusInfo.label === 'QUEUED' || statusInfo.label === 'VALIDATING' || statusInfo.label === 'CREATED') && (
+          {(statusInfo.label === 'PROCESSING' || statusInfo.label === 'QUEUED' || statusInfo.label === 'VALIDATING' || statusInfo.label === 'CREATED' || statusInfo.label === 'CANCELLING') && (
             <div className={styles.card}>
-              <h3>Processing Monitor</h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0 }}>Processing Monitor</h3>
+                {currentJobState.status !== 'cancelling' && (
+                  <button
+                    type="button"
+                    onClick={handleCancel}
+                    disabled={actionBusy}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid rgba(239, 68, 68, 0.5)',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#ef4444',
+                      cursor: actionBusy ? 'not-allowed' : 'pointer',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <Ban size={14} /> {actionBusy ? 'Cancelling...' : 'Cancel Mission'}
+                  </button>
+                )}
+              </div>
               <div className={styles.progressBar}>
-                <div className={styles.progressFill} style={{ width: `${currentJobState.progress * 100}%` }}></div>
+                <div className={styles.progressFill} style={{ width: `${progressPct}%` }}></div>
               </div>
               <div className={styles.progressDetails}>
                 <span>Stage: {currentJobState.stage || 'Waiting...'}</span>
-                <span>{Math.round(currentJobState.progress * 100)}%</span>
+                <span>{progressPct}%</span>
               </div>
               <p className={styles.logText}>&gt; {currentJobState.message}</p>
             </div>
           )}
 
-          {statusInfo.label === 'FAILED' && (
+          {(statusInfo.label === 'FAILED' || statusInfo.label === 'CANCELLED') && (
             <div className={`${styles.card} ${styles.errorCard}`}>
-              <h3>Mission Failed</h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0 }}>{statusInfo.label === 'CANCELLED' ? 'Mission Cancelled' : 'Mission Failed'}</h3>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  disabled={actionBusy}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--bg-secondary)',
+                    color: 'var(--text-primary)',
+                    cursor: actionBusy ? 'not-allowed' : 'pointer',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <RotateCcw size={14} /> {actionBusy ? 'Retrying...' : 'Retry Mission'}
+                </button>
+              </div>
               <p><strong>Stage:</strong> {currentJobState.stage || 'Unknown'}</p>
               <p><strong>Diagnostic:</strong> {currentJobState.message || 'No diagnostic message available.'}</p>
               <div className={styles.helpBox}>

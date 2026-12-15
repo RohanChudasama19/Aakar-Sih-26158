@@ -47,7 +47,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 
-def run(args, work):
+def run(args, work, on_line=None):
     cmd_list = list(map(str, args))
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
 
@@ -64,17 +64,41 @@ def run(args, work):
             env["PATH"] = os.path.join(script_path, "bin") + os.pathsep + env.get("PATH", "")
             env["QT_PLUGIN_PATH"] = os.path.join(script_path, "plugins") + os.pathsep + env.get("QT_PLUGIN_PATH", "")
 
-    with (work / "colmap.log").open("a") as log:
+    with (work / "colmap.log").open("a", encoding="utf-8", errors="replace") as log:
         log.write("\nCOMMAND: " + " ".join(cmd_list) + "\n")
         log.flush()
-        subprocess.run(
+        if on_line is None:
+            subprocess.run(
+                cmd_list,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=None,
+                env=env,
+            )
+            return
+
+        proc = subprocess.Popen(
             cmd_list,
-            stdout=log,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            check=True,
-            timeout=None,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
             env=env,
         )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            log.write(line)
+            log.flush()
+            try:
+                on_line(line)
+            except Exception:
+                pass
+        rc = proc.wait()
+        if rc != 0:
+            raise subprocess.CalledProcessError(rc, cmd_list)
 
 
 def sparse(directory, info, camera, notify):
