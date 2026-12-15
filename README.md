@@ -32,6 +32,31 @@ It implements robust **readiness validation**, **Structure-from-Motion (SfM)**, 
 * **📏 Measurement Tools:** Perform precise Distance, Area, and Slope measurements natively in the browser.
 * **📦 Standardized Exports:** Delivers automated output bundles containing `.PLY`, `.OBJ`, `.LAS`, `.GeoTIFF`, and `.GLB` artifacts.
 
+## 📸 Application Screenshots & Visual Walkthrough
+
+### 1. Mission Upload & Reconstruction Pipeline
+| Required & Optional Sensor Inputs | Selected Mission Files | Processing Profile Selection |
+| :---: | :---: | :---: |
+| ![Drone Data Input](images/drone%20data%20input.jpg) | ![All Inputs Selected](images/after%20all%20select.jpg) | ![Processing Settings](images/processing%20settings.jpg) |
+
+| Keyframe Extraction Stage | Pose Estimation & GPS Alignment Stage |
+| :---: | :---: |
+| ![Extract Candidate Frames](images/exctract%20candidates%28frames%29.jpg) | ![Pose Estimation and GPS Alignment](images/pose%20estimate%20and%20gps%20assignment.jpg) |
+
+### 2. Interactive 3D Workspace & Scientific Heatmaps
+| Original Textured 3D Model | Point Density Heatmap |
+| :---: | :---: |
+| ![Original Texture](images/original%20texture.jpg) | ![Point Density](images/point%20density.jpg) |
+
+| Surface Support Overlay | Potential Camera Visibility | Reconstruction Risk Heatmap |
+| :---: | :---: | :---: |
+| ![Surface Support](images/surface%20support.jpg) | ![Potential Camera Visibility](images/potential%20camera%20visibility.jpg) | ![Reconstruction Risk](images/reconstruction%20risk.jpg) |
+
+### 3. Quality Intelligence & Export Center
+| Quality Intelligence Dashboard | Export Center |
+| :---: | :---: |
+| ![Quality Intelligence](images/quality%20intelligence.jpg) | ![Export Center](images/export%20center.jpg) |
+
 ## 🚀 Installation & Quick Start
 
 ### Prerequisites
