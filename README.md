@@ -57,6 +57,11 @@ It implements robust **readiness validation**, **Structure-from-Motion (SfM)**, 
 | :---: | :---: |
 | ![Quality Intelligence](images/quality%20intelligence.jpg) | ![Export Center](images/export%20center.jpg) |
 
+### 4. Upgraded COLMAP Delaunay & Georeferenced Outputs
+| 3D Textured Delaunay Reconstruction (DJI Phantom 4 Orbit) | Georeferenced Metric Orthophoto (`EPSG:32632`) |
+| :---: | :---: |
+| ![DJI Office 3D Reconstruction](images/dji_office_3d_reconstruction.jpg) | ![DJI Office Orthophoto](images/dji_office_orthophoto.jpg) |
+
 ## 🚀 Installation & Quick Start
 
 ### Prerequisites
