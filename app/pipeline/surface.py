@@ -31,7 +31,8 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
     cloud = o3d.geometry.PointCloud()
     cloud.points = o3d.utility.Vector3dVector(xyz)
     cloud.colors = o3d.utility.Vector3dVector(rgb.astype(float) / 255)
-    cloud, indices = cloud.remove_statistical_outlier(nb_neighbors=min(24, len(xyz) - 1), std_ratio=2.0)
+    stat_std = 3.0 if options.get("dense_workspace") else 2.0
+    cloud, indices = cloud.remove_statistical_outlier(nb_neighbors=min(24, len(xyz) - 1), std_ratio=stat_std)
     xyz = np.asarray(cloud.points)
     rgb = rgb[indices]
     from abc import ABC, abstractmethod
@@ -169,21 +170,25 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             if not fused_ply.exists() or not (dense_dir / "fused.ply.vis").exists():
                 return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
 
-            out_ply = dense_dir / "meshed-poisson.ply"
-            mesher_used = "COLMAP_POISSON"
-            mesher_params = {"depth": 10, "trim": 7, "taubin_iterations": 3}
+            out_ply = dense_dir / "meshed-delaunay.ply"
+            mesher_used = "COLMAP_DELAUNAY"
+            mesher_params = {"quality_regularization": 1.0, "max_side_length_factor": 22, "max_side_length_percentile": 99}
             try:
                 cmd = [
                     colmap_exe,
-                    "poisson_mesher",
+                    "delaunay_mesher",
                     "--input_path",
-                    str(fused_ply),
+                    str(dense_dir),
+                    "--input_type",
+                    "dense",
                     "--output_path",
                     str(out_ply),
-                    "--PoissonMeshing.depth",
-                    "10",
-                    "--PoissonMeshing.trim",
-                    "7",
+                    "--DelaunayMeshing.quality_regularization",
+                    "1.0",
+                    "--DelaunayMeshing.max_side_length_factor",
+                    "22",
+                    "--DelaunayMeshing.max_side_length_percentile",
+                    "99",
                 ]
                 subprocess.run(cmd, check=True, capture_output=True, text=True, env=get_colmap_env())
                 loaded = trimesh.load(str(out_ply), process=False)
@@ -192,23 +197,23 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
                 verts_sfm = np.asarray(loaded.vertices, dtype=float)
                 faces = np.asarray(loaded.faces, dtype=np.int32)
                 if len(faces) < 25:
-                    raise ValueError("COLMAP Poisson mesh produced fewer than 25 faces")
+                    raise ValueError("COLMAP Delaunay mesh produced fewer than 25 faces")
             except Exception:
-                out_ply = dense_dir / "meshed-delaunay.ply"
-                mesher_used = "COLMAP_DELAUNAY"
-                mesher_params = {"quality_regularization": 1.0}
+                out_ply = dense_dir / "meshed-poisson.ply"
+                mesher_used = "COLMAP_POISSON"
+                mesher_params = {"depth": 10, "trim": 6.5, "taubin_iterations": 2}
                 try:
                     cmd = [
                         colmap_exe,
-                        "delaunay_mesher",
+                        "poisson_mesher",
                         "--input_path",
-                        str(dense_dir),
-                        "--input_type",
-                        "dense",
+                        str(fused_ply),
                         "--output_path",
                         str(out_ply),
-                        "--DelaunayMeshing.quality_regularization",
-                        "1.0",
+                        "--PoissonMeshing.depth",
+                        "10",
+                        "--PoissonMeshing.trim",
+                        "6.5",
                     ]
                     subprocess.run(cmd, check=True, capture_output=True, text=True, env=get_colmap_env())
                     loaded = trimesh.load(str(out_ply), process=False)
@@ -217,7 +222,7 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
                     verts_sfm = np.asarray(loaded.vertices, dtype=float)
                     faces = np.asarray(loaded.faces, dtype=np.int32)
                     if len(faces) < 25:
-                        raise ValueError("COLMAP Delaunay mesh produced fewer than 25 faces")
+                        raise ValueError("COLMAP Poisson mesh produced fewer than 25 faces")
                 except Exception:
                     return Open3DPoissonMeshBackend().run(xyz, rgb, cameras, max_points, options)
 
@@ -239,8 +244,13 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             strong_thresh = max(spacing * 5, extent * 0.005)
             weak_thresh = max(spacing * 15, extent * 0.015)
 
-            edge_limit = max(med_edge * 6.0, spacing * 18.0)
-            dist_limit = max(weak_thresh * 2.0, extent * 0.03)
+            if mesher_used == "COLMAP_DELAUNAY":
+                # Keep smooth flat building walls/windows solid while pruning stretched sky bridges.
+                edge_limit = max(med_edge * 18.0, spacing * 35.0)
+                dist_limit = max(weak_thresh * 2.0, med_edge * 18.0)
+            else:
+                edge_limit = max(med_edge * 6.0, spacing * 18.0)
+                dist_limit = max(weak_thresh * 1.5, extent * 0.022)
             keep_mask = (max_edge <= edge_limit) & (dist_to_cloud <= dist_limit)
             if int(np.sum(keep_mask)) >= max(25, int(len(faces) * 0.1)):
                 faces = faces[keep_mask]
@@ -258,18 +268,25 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             groups_np = np.asarray(groups)
             counts_np = np.asarray(counts)
             if len(counts_np) > 0:
-                min_comp = max(25, int(len(faces) * 0.003))
+                min_comp = max(20, int(len(faces) * 0.0004))
                 comp_keep = counts_np[groups_np] >= min_comp
                 if int(np.sum(comp_keep)) >= 25:
                     o3d_mesh.remove_triangles_by_mask(~comp_keep)
                     o3d_mesh.remove_unreferenced_vertices()
 
-            # Simplify huge raw Poisson grids to keep crisp edges fast for texturing & WebGL,
-            # then apply mild Taubin smoothing to remove micro-facets without volume shrinkage.
-            if len(o3d_mesh.triangles) > 160000:
-                o3d_mesh = o3d_mesh.simplify_quadric_decimation(160000)
+            # Preserve high geometric resolution (up to 750k triangles) while applying mild
+            # volume-preserving Taubin denoising so high-frequency stereo jitter doesn't fold
+            # micro-triangle normals or speckle textures on grass/walls.
+            max_delaunay_faces = int(options.get("max_mesh_faces", 750000))
+            if len(o3d_mesh.triangles) > max_delaunay_faces:
+                o3d_mesh = o3d_mesh.simplify_quadric_decimation(max_delaunay_faces)
             if len(o3d_mesh.triangles) >= 100:
-                o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=3)
+                taubin_iters = 2
+                o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=taubin_iters)
+                try:
+                    o3d_mesh.orient_triangles()
+                except Exception:
+                    pass
             o3d_mesh.remove_degenerate_triangles()
             o3d_mesh.remove_duplicated_triangles()
             o3d_mesh.remove_unreferenced_vertices()

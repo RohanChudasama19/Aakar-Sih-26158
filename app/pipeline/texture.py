@@ -270,14 +270,20 @@ class ColmapMeshTexturerBackend(TextureBackend):
                 str(colmap_mesh_sfm),
                 "--output_path",
                 str(tex_dir),
+                "--MeshTextureMapping.min_cos_normal_angle",
+                "0.18",
+                "--MeshTextureMapping.min_visible_vertices",
+                "2",
                 "--MeshTextureMapping.view_selection_smoothing_iterations",
                 "3",
                 "--MeshTextureMapping.apply_color_correction",
                 "1",
+                "--MeshTextureMapping.color_correction_regularization",
+                "0.25",
                 "--MeshTextureMapping.atlas_patch_padding",
                 "4",
                 "--MeshTextureMapping.inpaint_radius",
-                "15",
+                "4",
             ]
             subprocess.run(cmd, check=True, capture_output=True, text=True, env=get_colmap_env())
             tex_ply = tex_dir / "mesh.ply"
@@ -301,19 +307,16 @@ class ColmapMeshTexturerBackend(TextureBackend):
             if tex_img is None:
                 raise FileNotFoundError("COLMAP mesh_texturer texture.png missing")
 
-            # Dilate non-black atlas colors slightly into pure-black border/seam texels
-            # so minor UV interpolation seams never show black dots or edges.
+            # Fill every pure-black seam/untextured texel via nearest valid atlas pixel
+            # so minor UV interpolation seams or occluded leaves never render as black squares.
             tex_np = np.asarray(tex_img.convert("RGB"), dtype=np.uint8)
-            valid_mask = np.any(tex_np > 4, axis=2)
+            valid_mask = np.any(tex_np > 8, axis=2)
             if np.any(valid_mask) and not np.all(valid_mask):
-                void_mask = (~valid_mask).astype(np.uint8) * 255
-                # Only fill near-seam pixels (within ~8 px of textured charts)
-                near_valid = cv2.dilate(valid_mask.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
-                fill_mask = ((~valid_mask) & near_valid).astype(np.uint8) * 255
-                if np.any(fill_mask):
-                    bgr_filled = cv2.inpaint(cv2.cvtColor(tex_np, cv2.COLOR_RGB2BGR), fill_mask, 5, cv2.INPAINT_TELEA)
-                    tex_np = cv2.cvtColor(bgr_filled, cv2.COLOR_BGR2RGB)
-                    tex_img = Image.fromarray(tex_np)
+                from scipy.ndimage import distance_transform_edt
+
+                _, indices = distance_transform_edt(~valid_mask, return_indices=True)
+                tex_np = tex_np[indices[0], indices[1]]
+                tex_img = Image.fromarray(tex_np)
 
             pbr_mat = trimesh.visual.material.PBRMaterial(
                 baseColorTexture=tex_img,

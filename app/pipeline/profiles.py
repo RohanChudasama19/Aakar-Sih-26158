@@ -12,6 +12,7 @@ FAST_QUALITY_V1 = {
     "dense_settings": {
         "reference_target": 105,
         "max_image_size": 1600,
+        "patchmatch_max_image_size": 1024,
         "window_radius": 4,
         "window_step": 2,
         "num_iterations": 3,

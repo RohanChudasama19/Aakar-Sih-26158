@@ -33,9 +33,14 @@ def get_colmap_env() -> dict:
     colmap_exe = resolve_colmap_executable()
     if colmap_exe:
         bin_dir = os.path.dirname(colmap_exe)
-        plugins_dir = os.path.join(os.path.dirname(bin_dir), "plugins")
-        if os.path.exists(plugins_dir):
-            env["QT_PLUGIN_PATH"] = plugins_dir + os.pathsep + env.get("QT_PLUGIN_PATH", "")
+        root_dir = os.path.dirname(bin_dir)
+        lib_dir = os.path.join(root_dir, "lib")
+        extra_paths = [p for p in (bin_dir, lib_dir) if os.path.exists(p)]
+        if extra_paths:
+            env["PATH"] = os.pathsep.join(extra_paths) + os.pathsep + env.get("PATH", "")
+        for plugins_dir in (os.path.join(root_dir, "plugins"), os.path.join(lib_dir, "plugins")):
+            if os.path.exists(plugins_dir):
+                env["QT_PLUGIN_PATH"] = plugins_dir + os.pathsep + env.get("QT_PLUGIN_PATH", "")
     return env
 
 

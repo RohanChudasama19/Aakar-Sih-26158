@@ -164,10 +164,18 @@ class ColmapPatchMatchBackend(DenseBackend):
                 ref_indices = {int(i * step) for i in range(min(len(image_files), target_refs))}
                 ref_images = [img for i, img in enumerate(image_files) if i in ref_indices]
 
-                # Effective PatchMatch resolution: keep <= 1280 on large FAST_QUALITY jobs for <14 min GPU budget
-                pm_max_size = int(profile["max_image_size"])
-                if profile["name"] == "FAST_QUALITY" and len(image_files) > 120:
-                    pm_max_size = min(pm_max_size, 1280)
+                # Effective PatchMatch resolution & quality: short/medium flights (<=120 frames) run at full
+                # max_image_size (1600px) with radius=5, step=2, iter=4, 8 views (~4.5 min on RTX 3050)
+                # for full-res dense coverage; longer flights scale to stay under the 15-min target.
+                is_dense_flight = len(image_files) <= 120
+                pm_max_size = int(profile["max_image_size"]) if is_dense_flight else int(profile.get("patchmatch_max_image_size", profile["max_image_size"]))
+                if profile["name"] == "FAST_QUALITY" and not is_dense_flight:
+                    pm_max_size = max(pm_max_size, 1280)
+                eff_window_radius = int(profile["window_radius"])
+                eff_window_step = max(int(profile["window_step"]), 2) if profile["name"] == "FAST_QUALITY" else int(profile["window_step"])
+                eff_num_iterations = max(int(profile["num_iterations"]), 4) if is_dense_flight else int(profile["num_iterations"])
+                eff_num_views = max(int(profile.get("num_matching_views", 8)), 8)
+                min_tri_angle = "2.5" if is_dense_flight else "2.5"
 
                 # ==========================================
                 # PASS 1: PHOTOMETRIC
@@ -175,7 +183,7 @@ class ColmapPatchMatchBackend(DenseBackend):
                 cfg_lines_photo = []
                 for img in ref_images:
                     cfg_lines_photo.append(f"{img}")
-                    cfg_lines_photo.append(f"__auto__, {profile.get('num_matching_views', 8)}")
+                    cfg_lines_photo.append(f"__auto__, {eff_num_views}")
 
                 photo_cfg_path = stereo_dir / "patch-match-photometric.cfg"
                 photo_cfg_path.write_text("\n".join(cfg_lines_photo))
@@ -197,13 +205,15 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "--PatchMatchStereo.geom_consistency",
                     "0",
                     "--PatchMatchStereo.window_radius",
-                    str(profile["window_radius"]),
+                    str(eff_window_radius),
                     "--PatchMatchStereo.window_step",
-                    str(profile["window_step"]),
+                    str(eff_window_step),
                     "--PatchMatchStereo.num_iterations",
-                    str(profile["num_iterations"]),
+                    str(eff_num_iterations),
                     "--PatchMatchStereo.filter_min_ncc",
                     "0.03",
+                    "--PatchMatchStereo.filter_min_triangulation_angle",
+                    min_tri_angle,
                 ]
                 r_pm_photo = subprocess.run(cmd_pm_photo, check=True, capture_output=True, text=True, env=env)
                 with open(dense_dir / "pm_photo_log.txt", "w") as f:
@@ -268,9 +278,7 @@ class ColmapPatchMatchBackend(DenseBackend):
 
                     cfg_lines_geom = []
                     source_counts = []
-                    num_views = int(profile.get("num_matching_views", 8))
-                    if profile["name"] != "FAST_QUALITY":
-                        num_views = max(8, num_views)
+                    num_views = eff_num_views
 
                     for img in ref_images:
                         cfg_lines_geom.append(f"{img}")
@@ -326,13 +334,15 @@ class ColmapPatchMatchBackend(DenseBackend):
                         "--PatchMatchStereo.geom_consistency",
                         "1",
                         "--PatchMatchStereo.window_radius",
-                        str(profile["window_radius"]),
+                        str(eff_window_radius),
                         "--PatchMatchStereo.window_step",
-                        str(profile["window_step"]),
+                        str(eff_window_step),
                         "--PatchMatchStereo.num_iterations",
-                        str(profile["num_iterations"]),
+                        str(eff_num_iterations),
                         "--PatchMatchStereo.filter_min_ncc",
                         "0.03",
+                        "--PatchMatchStereo.filter_min_triangulation_angle",
+                        min_tri_angle,
                         "--PatchMatchStereo.filter_geom_consistency_max_cost",
                         "2.0",
                     ]
@@ -351,7 +361,7 @@ class ColmapPatchMatchBackend(DenseBackend):
 
                 # 3. Stereo Fusion
                 progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
-                used_min_pixels = int(profile.get("min_num_pixels", 4))
+                used_min_pixels = min(int(profile.get("min_num_pixels", 4)), 3) if is_dense_flight else int(profile.get("min_num_pixels", 4))
                 fused_ply = dense_dir / "fused.ply"
                 input_type = "geometric" if profile["geom_consistency"] else "photometric"
                 cmd_fusion = [
@@ -368,13 +378,13 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "--StereoFusion.min_num_pixels",
                     str(used_min_pixels),
                     "--StereoFusion.max_reproj_error",
-                    "3.5",
+                    "4.0",
                     "--StereoFusion.max_depth_error",
-                    "0.04",
+                    "0.06",
                     "--StereoFusion.max_normal_error",
-                    "25",
+                    "20",
                     "--StereoFusion.check_num_images",
-                    "40",
+                    "60",
                 ]
                 t_f0 = time.monotonic()
                 r_fusion = subprocess.run(cmd_fusion, check=True, capture_output=True, text=True, env=env)
@@ -387,9 +397,9 @@ class ColmapPatchMatchBackend(DenseBackend):
                     pc = trimesh.load(str(fused_ply))
                     points = np.array(pc.vertices)
                     colors = np.array(pc.visual.vertex_colors[:, :3])
-                    # Adaptive fallback: if strict min_num_pixels produced a sparse cloud on UAV video,
-                    # re-fuse at min_num_pixels=2 so dense meshing has full roof/facade/ground support.
-                    min_target_pts = max(150000, len(sfm["poses"]) * 800)
+                    # Adaptive fallback: if strict min_num_pixels missed outer trees/surroundings on UAV video,
+                    # re-fuse at min_num_pixels=2 so dense meshing covers the full visible scene.
+                    min_target_pts = max(450000, len(sfm["poses"]) * 12000)
                     if len(points) < min_target_pts and used_min_pixels > 2:
                         used_min_pixels = 2
                         progress(88, "Re-fusing dense cloud at min_num_pixels=2 for fuller surface coverage")
@@ -512,8 +522,8 @@ def execute_dense(
         pcd.points = o3d.utility.Vector3dVector(points)
         pcd.colors = o3d.utility.Vector3dVector(colors.astype(float) / 255.0)
 
-        # Statistical outlier removal
-        cl, ind = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=2.0)
+        # Mild statistical outlier removal so distant surrounding trees/buildings are preserved
+        cl, ind = pcd.remove_statistical_outlier(nb_neighbors=20, std_ratio=3.0)
         filtered_points = np.asarray(cl.points)
         filtered_colors = (np.asarray(cl.colors) * 255.0).astype(np.uint8)
 

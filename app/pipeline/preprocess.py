@@ -170,6 +170,8 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
     original_dir.mkdir(exist_ok=True)
     mask_dir = out.parent / "masks"
     mask_dir.mkdir(exist_ok=True)
+    sem_cache_dir = out.parent / "semantic_cache"
+    sem_cache_dir.mkdir(exist_ok=True)
 
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     png_params = [cv2.IMWRITE_PNG_COMPRESSION, 1]
@@ -177,11 +179,15 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
     max_selected_idx = max(selected_map.keys()) if selected_map else -1
 
     if selected_map:
+        from concurrent.futures import ThreadPoolExecutor
+
         cap2 = cv2.VideoCapture(str(video))
         if not cap2.isOpened():
             raise ValueError("Cannot decode video for keyframe export")
         idx2 = 0
         exported = 0
+        io_pool = ThreadPoolExecutor(max_workers=4)
+        io_futures = []
         while idx2 <= max_selected_idx:
             if idx2 not in selected_map:
                 if not cap2.grab():
@@ -195,33 +201,46 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                 if scale < 1.0:
                     raw = cv2.resize(raw, None, fx=scale, fy=scale)
                 name = f_meta["name"]
-                cv2.imwrite(str(original_dir / name), raw, png_params)
 
-                mask = np.full(raw.shape[:2], 255, np.uint8)
+                mask = None
+                sem_payload = None
                 if detector is not None:
                     h_raw, w_raw = raw.shape[:2]
                     infer_scale = min(1.0, 640.0 / max(h_raw, w_raw))
                     small_bgr = cv2.resize(raw, None, fx=infer_scale, fy=infer_scale, interpolation=cv2.INTER_AREA) if infer_scale < 1.0 else raw
                     rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
-                    _, _, dyn_mask = detector.infer_image(rgb)
+                    cls_mask, conf_map, dyn_mask = detector.infer_image(rgb)
+                    sem_payload = (cls_mask.astype(np.uint8), conf_map.astype(np.float16))
                     if np.any(dyn_mask):
                         if dyn_mask.shape[:2] != (h_raw, w_raw):
                             dyn_mask = cv2.resize(dyn_mask.astype(np.uint8), (w_raw, h_raw), interpolation=cv2.INTER_NEAREST).astype(bool)
+                        mask = np.full(raw.shape[:2], 255, np.uint8)
                         mask[dyn_mask] = 0
                         masked += 1
                         f_meta["masked_fraction"] = float(np.mean(mask == 0))
 
-                lab = cv2.cvtColor(raw, cv2.COLOR_BGR2LAB)
-                lab[:, :, 0] = clahe.apply(lab[:, :, 0])
-                normalized = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
-                normalized[mask == 0] = 0
+                def _write_frame_bundle(raw_img, fname, dyn_mask_arr, sem_data):
+                    cv2.imwrite(str(original_dir / fname), raw_img, png_params)
+                    lab_img = cv2.cvtColor(raw_img, cv2.COLOR_BGR2LAB)
+                    lab_img[:, :, 0] = clahe.apply(lab_img[:, :, 0])
+                    norm_img = cv2.cvtColor(lab_img, cv2.COLOR_LAB2BGR)
+                    if dyn_mask_arr is not None:
+                        norm_img[dyn_mask_arr == 0] = 0
+                    if detector is not None:
+                        full_mask = dyn_mask_arr if dyn_mask_arr is not None else np.full(raw_img.shape[:2], 255, np.uint8)
+                        cv2.imwrite(str(mask_dir / (fname + ".png")), full_mask, png_params)
+                    if sem_data is not None:
+                        np.savez_compressed(sem_cache_dir / f"{fname}.npz", cls=sem_data[0], conf=sem_data[1])
+                    cv2.imwrite(str(out / fname), norm_img, png_params)
 
-                cv2.imwrite(str(out / name), normalized, png_params)
-                cv2.imwrite(str(mask_dir / (name + ".png")), mask, png_params)
+                io_futures.append(io_pool.submit(_write_frame_bundle, raw, name, mask, sem_payload))
                 exported += 1
                 if exported % 20 == 0 or exported == len(selected_map):
                     notify(6.0 + 4.0 * exported / max(1, len(selected_map)), f"Prepared {exported}/{len(selected_map)} keyframes")
             idx2 += 1
+        for fut in io_futures:
+            fut.result()
+        io_pool.shutdown(wait=True)
         cap2.release()
 
     result = {

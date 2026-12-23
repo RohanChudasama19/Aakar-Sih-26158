@@ -19,7 +19,7 @@ logger = structlog.get_logger(__name__)
 
 # Maximum points for the browser-safe display cloud.
 # The canonical analysis cloud (dense_filtered.ply) is preserved separately.
-VIEWER_MAX_DENSE_POINTS = 200_000
+VIEWER_MAX_DENSE_POINTS = 1_500_000
 
 # Semantic class palette — must match semantic.py SEMANTIC_CLASSES and palette order
 SEMANTIC_CLASSES = {
@@ -155,10 +155,10 @@ def generate_dense_display_ply(
             voxel_size = max(float((surface_area / max(max_points, 1)) ** 0.5) * 0.65, 1e-6)
 
             pcd_down = pcd.voxel_down_sample(voxel_size)
-            for _ in range(4):
-                if len(pcd_down.points) >= min(original_count, int(max_points * 0.45)) or voxel_size <= 1e-4:
+            for _ in range(6):
+                if len(pcd_down.points) >= min(original_count, int(max_points * 0.65)) or voxel_size <= 1e-4:
                     break
-                voxel_size *= 0.5
+                voxel_size *= 0.55
                 pcd_down = pcd.voxel_down_sample(voxel_size)
             xyz_down = np.asarray(pcd_down.points, dtype=np.float32)
             rgb_down = np.rint(np.asarray(pcd_down.colors) * 255).astype(np.uint8)

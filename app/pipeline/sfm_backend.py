@@ -140,11 +140,12 @@ class COLMAPBackend(SfMBackend):
             "1" if self.capabilities["cuda_available"] else "0",
         ]
 
-        if profile.name == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY":
+        total_frames = max(1, len(info.get("frames", [])))
+        if (profile.name == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY") and total_frames > 120:
             extractor_cmd.extend(["--SiftExtraction.max_num_features", "4096"])
 
         mask_dir = work / "masks"
-        if mask_dir.exists() and any(mask_dir.iterdir()):
+        if mask_dir.exists() and len(list(mask_dir.glob("*.png"))) >= total_frames:
             extractor_cmd.extend(["--ImageReader.mask_path", mask_dir])
 
         if profile.name == "FAST_QUALITY":
@@ -155,28 +156,40 @@ class COLMAPBackend(SfMBackend):
 
         colmap.run(extractor_cmd, work)
 
-        # 2. Matching
-        progress_callback(26, f"COLMAP {profile.name} sequential matching")
-
-        # UAV-aware hybrid matching (sequential + spatial) can be emulated via sequential overlap for now,
-        # but in production we might run spatial_matcher or vocab_tree_matcher for very large datasets
-        colmap.run(
-            [
-                colmap_exe,
-                "sequential_matcher",
-                "--database_path",
-                db,
-                "--SequentialMatching.overlap",
-                str(profile.matching_overlap),
-                "--SequentialMatching.quadratic_overlap",
-                "1",
-                "--SequentialMatching.loop_detection",
-                "0" if profile.name == "FAST_QUALITY" else "1",
-                "--FeatureMatching.use_gpu",
-                "1" if self.capabilities["cuda_available"] else "0",
-            ],
-            work,
-        )
+        # 2. Matching: exhaustive on small scenes (fast on GPU & guarantees 360 loop closure),
+        # sequential with loop_detection enabled on larger flights.
+        if total_frames <= 120 and self.capabilities["cuda_available"]:
+            progress_callback(26, f"COLMAP {profile.name} exhaustive GPU matching")
+            colmap.run(
+                [
+                    colmap_exe,
+                    "exhaustive_matcher",
+                    "--database_path",
+                    db,
+                    "--FeatureMatching.use_gpu",
+                    "1",
+                ],
+                work,
+            )
+        else:
+            progress_callback(26, f"COLMAP {profile.name} sequential matching")
+            colmap.run(
+                [
+                    colmap_exe,
+                    "sequential_matcher",
+                    "--database_path",
+                    db,
+                    "--SequentialMatching.overlap",
+                    str(max(15, profile.matching_overlap)),
+                    "--SequentialMatching.quadratic_overlap",
+                    "1",
+                    "--SequentialMatching.loop_detection",
+                    "1",
+                    "--FeatureMatching.use_gpu",
+                    "1" if self.capabilities["cuda_available"] else "0",
+                ],
+                work,
+            )
 
         # 3. Mapping
         progress_callback(32, f"COLMAP {profile.mapper_strategy} mapping")
@@ -268,7 +281,6 @@ class COLMAPBackend(SfMBackend):
         # Execute Mapping with live progress parsing from COLMAP log stream
         import re
 
-        total_frames = max(1, len(info.get("frames", [])))
         last_reported = [0]
         reg_pattern = re.compile(r"num_reg_frames=(\d+)")
 
@@ -283,48 +295,72 @@ class COLMAPBackend(SfMBackend):
 
         colmap.run(mapper_cmd, work, on_line=_on_mapper_line)
 
-        # 4. Model Selection and Conversion
+        def _convert_and_count(model_dir: Path, out_txt: Path):
+            choices_local = list(model_dir.glob("*/images.bin"))
+            if not choices_local:
+                return None, {}
+            best_dir = max(choices_local, key=lambda p: p.stat().st_size).parent
+            out_txt.mkdir(exist_ok=True)
+            colmap.run(
+                [colmap_exe, "model_converter", "--input_path", best_dir, "--output_path", out_txt, "--output_type", "TXT"],
+                work,
+            )
+            parsed = {}
+            lines_local = (out_txt / "images.txt").read_text().splitlines()
+            idx_l = 0
+            while idx_l < len(lines_local):
+                ln_l = lines_local[idx_l].strip()
+                idx_l += 1
+                if not ln_l or ln_l.startswith("#"):
+                    continue
+                vals = ln_l.split()
+                if len(vals) >= 10:
+                    qw, qx, qy, qz = map(float, vals[1:5])
+                    rot = Rotation.from_quat([qx, qy, qz, qw]).as_matrix()
+                    frame_idx = next((n for n, f in enumerate(info["frames"]) if f["name"] == vals[9]), None)
+                    if frame_idx is not None:
+                        parsed[frame_idx] = np.c_[rot, np.array(vals[5:8], float)]
+                idx_l += 1
+            return best_dir, parsed
+
+        # 4. Model Selection and Conversion (fallback to incremental GPU mapper if global_mapper dropped >15% cameras)
         progress_callback(40, "COLMAP model conversion and metric parsing")
-        choices = list(models.glob("*/images.bin"))
-        if not choices:
-            raise ValueError("COLMAP could not register cameras; see colmap.log")
-
-        # Choose model with most registered images
-        best_model_path = max(choices, key=lambda p: p.stat().st_size).parent
-
         textdir = work / "sparse_txt"
-        textdir.mkdir(exist_ok=True)
-        colmap.run(
-            [
-                colmap_exe,
-                "model_converter",
-                "--input_path",
-                best_model_path,
-                "--output_path",
-                textdir,
-                "--output_type",
-                "TXT",
-            ],
-            work,
-        )
+        best_model_path, poses = _convert_and_count(models, textdir)
 
-        # Parse Poses
-        poses = {}
-        lines = (textdir / "images.txt").read_text().splitlines()
-        i = 0
-        while i < len(lines):
-            line = lines[i].strip()
-            i += 1
-            if not line or line.startswith("#"):
-                continue
-            values = line.split()
-            qw, qx, qy, qz = map(float, values[1:5])
-            rot = Rotation.from_quat([qx, qy, qz, qw]).as_matrix()
-            name = values[9]
-            idx = next((n for n, f in enumerate(info["frames"]) if f["name"] == name), None)
-            if idx is not None:
-                poses[idx] = np.c_[rot, np.array(values[5:8], float)]
-            i += 1
+        if profile.mapper_strategy == "GLOBAL_FAST" and len(poses) < max(3, int(total_frames * 0.85)):
+            progress_callback(36, f"Global mapper registered {len(poses)}/{total_frames}; running incremental GPU mapper for full coverage")
+            models_inc = work / "sparse_incremental"
+            models_inc.mkdir(exist_ok=True)
+            inc_cmd = [
+                colmap_exe,
+                "mapper",
+                "--database_path",
+                db,
+                "--image_path",
+                frames_dir,
+                "--output_path",
+                models_inc,
+                "--Mapper.ba_refine_focal_length",
+                refine_focal,
+                "--Mapper.ba_refine_principal_point",
+                "0",
+                "--Mapper.ba_refine_extra_params",
+                refine_extra,
+            ]
+            if self.capabilities["cuda_available"]:
+                inc_cmd.extend(["--Mapper.ba_use_gpu", "1"])
+            try:
+                colmap.run(inc_cmd, work, on_line=_on_mapper_line)
+                textdir_inc = work / "sparse_txt_inc"
+                inc_model_path, poses_inc = _convert_and_count(models_inc, textdir_inc)
+                if len(poses_inc) > len(poses):
+                    best_model_path, poses, textdir = inc_model_path, poses_inc, textdir_inc
+            except Exception as e:
+                logger.warning("Incremental SfM completeness fallback failed: %s", e)
+
+        if not best_model_path or not poses:
+            raise ValueError("COLMAP could not register cameras; see colmap.log")
 
         # Parse Points
         points = []

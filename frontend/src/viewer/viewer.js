@@ -270,7 +270,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       const boxSize = geometry.boundingBox
         ? geometry.boundingBox.getSize(new THREE.Vector3()).length()
         : 10;
-      const ptSize = Math.max(0.015, Math.min(0.6, boxSize * 0.0035));
+      const ptSize = Math.max(0.008, Math.min(0.12, boxSize * 0.0008));
       mat = new THREE.PointsMaterial({
         size: ptSize,
         vertexColors: hasCols,
@@ -390,6 +390,9 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
         const converted = mats.map(m => {
           if (m.map) {
             m.map.colorSpace = THREE.SRGBColorSpace;
+            m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            m.map.minFilter = THREE.LinearMipmapLinearFilter;
+            m.map.magFilter = THREE.LinearFilter;
             m.map.needsUpdate = true;
             const basic = new THREE.MeshBasicMaterial({
               map: m.map,
@@ -462,9 +465,10 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   let _pointSizeSlider = null;
   function _showPointSizeControl(mat, pointCount) {
     _removePointSizeControl();
+    const initialVal = Math.max(1, Math.min(60, Math.round((mat.size || 0.02) * 500)));
     const ctrl = document.createElement('div');
     ctrl.className = 'point-size-control';
-    ctrl.innerHTML = `<label>Point size<input type="range" min="1" max="30" value="10" step="1"></label>
+    ctrl.innerHTML = `<label>Point size<input type="range" min="1" max="60" value="${initialVal}" step="1"></label>
       ${pointCount ? `<span>${pointCount.toLocaleString()} pts</span>` : ''}`;
     ctrl.querySelector('input').oninput = e => {
       mat.size = parseFloat(e.target.value) / 500;

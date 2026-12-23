@@ -231,9 +231,19 @@ class ExportManager:
 
         absolute = transform(points, self.geo) + self.geo["origin"]
 
-        minimum = absolute.min(0)
-        maximum = absolute.max(0)
-        resolution = max(np.max(maximum[:2] - minimum[:2]) / 512, 0.05)
+        if len(absolute) > 1000:
+            minimum = np.quantile(absolute, 0.005, axis=0)
+            maximum = np.quantile(absolute, 0.995, axis=0)
+            in_bounds = (
+                (absolute[:, 0] >= minimum[0]) & (absolute[:, 0] <= maximum[0]) &
+                (absolute[:, 1] >= minimum[1]) & (absolute[:, 1] <= maximum[1])
+            )
+            absolute = absolute[in_bounds]
+            colors = colors[in_bounds]
+        else:
+            minimum = absolute.min(0)
+            maximum = absolute.max(0)
+        resolution = max(np.max(maximum[:2] - minimum[:2]) / 1024, 0.05)
         width, height = np.ceil((maximum[:2] - minimum[:2]) / resolution).astype(int) + 1
         x = np.clip(((absolute[:, 0] - minimum[0]) / resolution).astype(int), 0, width - 1)
         y = np.clip(((maximum[1] - absolute[:, 1]) / resolution).astype(int), 0, height - 1)

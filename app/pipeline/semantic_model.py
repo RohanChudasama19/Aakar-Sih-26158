@@ -72,8 +72,16 @@ class SemanticPipeline:
         try:
             import onnxruntime as ort
 
-            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            self.session = ort.InferenceSession(str(path), providers=providers)
+            import os
+
+            import onnxruntime as ort
+
+            sess_opts = ort.SessionOptions()
+            sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            sess_opts.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
+            avail = ort.get_available_providers()
+            providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail] or ["CPUExecutionProvider"]
+            self.session = ort.InferenceSession(str(path), sess_options=sess_opts, providers=providers)
             self.input_name = self.session.get_inputs()[0].name
             self.output_name = self.session.get_outputs()[0].name
 
@@ -187,13 +195,14 @@ class SemanticPipeline:
         pts_hom = np.hstack((points_3d, np.ones((N, 1))))
         cam_pts = (camera_pose @ pts_hom.T).T
 
-        # Filter points behind camera
-        valid_z = cam_pts[:, 2] > 0
+        # Filter points behind camera or non-finite
+        valid_z = np.isfinite(cam_pts).all(axis=1) & (cam_pts[:, 2] > 1e-4)
 
         uv_hom = (intrinsics @ cam_pts[valid_z, :3].T).T
         uv = uv_hom[:, :2] / uv_hom[:, 2:3]
-        u = np.round(uv[:, 0]).astype(int)
-        v = np.round(uv[:, 1]).astype(int)
+        finite_uv = np.isfinite(uv).all(axis=1)
+        u = np.where(finite_uv, np.round(np.where(finite_uv, uv[:, 0], 0.0)), -1).astype(int)
+        v = np.where(finite_uv, np.round(np.where(finite_uv, uv[:, 1], 0.0)), -1).astype(int)
 
         h, w = class_mask.shape
         valid_uv = (u >= 0) & (u < w) & (v >= 0) & (v < h)

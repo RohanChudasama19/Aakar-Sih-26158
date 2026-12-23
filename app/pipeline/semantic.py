@@ -189,18 +189,41 @@ class ModelSemanticBackend(SemanticBackend):
         inference_times = []
         processed_images = 0
 
+        sem_cache_dir = img_dir.parent / "semantic_cache"
+
         for j in pose_keys:
             img_path = _resolve_image_path(img_dir, j, preprocess_frames, sorted_images)
             if img_path is None:
                 continue
-            bgr = cv2.imread(str(img_path))
-            if bgr is None:
-                continue
+            cache_file = sem_cache_dir / f"{img_path.name}.npz"
+            if cache_file.exists():
+                try:
+                    with np.load(cache_file) as cached:
+                        class_mask = cached["cls"].astype(np.uint8)
+                        conf_map = cached["conf"].astype(np.float32)
+                    from PIL import Image as _PILImage
 
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            class_mask, conf_map, _ = self.ai.infer_image(rgb)
-            inference_times.append(float(self.ai.inference_time_ms))
-            processed_images += 1
+                    with _PILImage.open(img_path) as _im_hdr:
+                        w_i, h_i = _im_hdr.size
+                    if class_mask.shape[:2] != (h_i, w_i):
+                        class_mask = cv2.resize(class_mask, (w_i, h_i), interpolation=cv2.INTER_NEAREST)
+                        conf_map = cv2.resize(conf_map, (w_i, h_i), interpolation=cv2.INTER_LINEAR)
+                    inference_times.append(0.5)
+                    processed_images += 1
+                except Exception:
+                    cache_file = None
+            else:
+                cache_file = None
+
+            if cache_file is None:
+                bgr = cv2.imread(str(img_path))
+                if bgr is None:
+                    continue
+
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                class_mask, conf_map, _ = self.ai.infer_image(rgb)
+                inference_times.append(float(self.ai.inference_time_ms))
+                processed_images += 1
 
             if len(all_pts) == 0:
                 continue
