@@ -56,7 +56,7 @@ class SemanticPipeline:
             if repo_candidate.exists():
                 resolved_path = repo_candidate
         self.model_path = resolved_path
-        self.session = None
+        self.session: Any = None
         self.input_name = ""
         self.output_name = ""
         self.device = "cpu"

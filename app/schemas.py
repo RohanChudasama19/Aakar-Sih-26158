@@ -61,7 +61,7 @@ def telemetry(path: Path) -> List[Dict[str, Any]]:
                 # Fallback to direct float parsing if it's already a unix timestamp
                 ts_val = float(ts_str)
 
-            x = {}
+            x: Dict[str, Any] = {}
             for k in fields:
                 if k not in (ts_col,):
                     try:

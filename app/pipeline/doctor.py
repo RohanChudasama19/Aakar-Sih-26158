@@ -33,7 +33,7 @@ def get_openmvs_path(binary: str) -> str:
 
 
 def run_doctor() -> Dict[str, Any]:
-    res = {}
+    res: Dict[str, Any] = {}
 
     # GPU / nvidia-smi
     try:

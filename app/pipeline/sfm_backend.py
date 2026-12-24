@@ -53,7 +53,12 @@ def determine_profile(
 class SfMBackend(ABC):
     @abstractmethod
     def run(
-        self, frames_dir: Path, info: Dict[str, Any], camera: CameraModel, progress_callback, options: Dict = None
+        self,
+        frames_dir: Path,
+        info: Dict[str, Any],
+        camera: CameraModel,
+        progress_callback,
+        options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         pass
 
@@ -99,7 +104,12 @@ class COLMAPBackend(SfMBackend):
         return caps
 
     def run(
-        self, frames_dir: Path, info: Dict[str, Any], camera: CameraModel, progress_callback, options: Dict = None
+        self,
+        frames_dir: Path,
+        info: Dict[str, Any],
+        camera: CameraModel,
+        progress_callback,
+        options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if not self.capabilities["available"]:
             raise RuntimeError("COLMAP is not available.")
@@ -429,7 +439,12 @@ class CPUFallbackBackend(SfMBackend):
         return {"available": True, "cuda_available": False, "caspar_available": False}
 
     def run(
-        self, frames_dir: Path, info: Dict[str, Any], camera: CameraModel, progress_callback, options: Dict = None
+        self,
+        frames_dir: Path,
+        info: Dict[str, Any],
+        camera: CameraModel,
+        progress_callback,
+        options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         start_time = time.monotonic()
         determine_profile(info)
@@ -468,7 +483,7 @@ def execute_sfm(
     camera: CameraModel,
     progress_callback,
     force_cpu: bool = False,
-    options: Dict = None,
+    options: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     options = options or {}
     colmap_backend = COLMAPBackend()

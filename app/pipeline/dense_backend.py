@@ -523,7 +523,7 @@ def execute_dense(
     colmap_exe = resolve_colmap_executable()
     import os
 
-    has_colmap = bool(colmap_exe) and os.path.exists(colmap_exe)
+    has_colmap = colmap_exe is not None and os.path.exists(colmap_exe)
 
     backend: DenseBackend
     if options.get("use_gpu", True):

@@ -1,7 +1,8 @@
 import json
 from pathlib import Path
+from typing import Any, Dict
 
-FAST_QUALITY_V1 = {
+FAST_QUALITY_V1: Dict[str, Any] = {
     "profile_name": "FAST_QUALITY",
     "profile_version": "1.0",
     "candidate_budget": 400,

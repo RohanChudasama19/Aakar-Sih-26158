@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from typing import Any
 
 import numpy as np
 import trimesh
@@ -48,8 +49,8 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
         return {"status": "skipped", "reason": f"Missing geometry: mesh={mesh_path}, dense={dense_path}"}
 
     t0 = time.time()
-    mesh = trimesh.load(mesh_path, force="mesh")
-    dense = trimesh.load(dense_path)
+    mesh: Any = trimesh.load(mesh_path, force="mesh")
+    dense: Any = trimesh.load(dense_path)
 
     dense_pts = np.array(dense.vertices)
     face_centroids = mesh.triangles_center
