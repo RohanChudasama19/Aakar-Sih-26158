@@ -62,6 +62,10 @@ It implements robust **readiness validation**, **Structure-from-Motion (SfM)**, 
 | :---: | :---: |
 | ![DJI Office 3D Reconstruction](images/dji_office_3d_reconstruction.jpg) | ![DJI Office Orthophoto](images/dji_office_orthophoto.jpg) |
 
+| 3D Distance & Slope Measurement (Pix4D Office Building v2) | 3-Point Angle & Path Measurement (Pix4D Office Building v2) |
+| :---: | :---: |
+| ![Pix4D Office Distance & Slope Measurement](images/pix4d_office_distance_measurement.png) | ![Pix4D Office 3-Point Angle Measurement](images/pix4d_office_angle_measurement.png) |
+
 ## 🚀 Installation & Quick Start
 
 ### Prerequisites
