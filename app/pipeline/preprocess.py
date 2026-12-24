@@ -70,7 +70,9 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                 index = i
 
                 scale = min(1.0, max_width / raw.shape[1])
-                raw_target = cv2.resize(raw, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else raw
+                raw_target = (
+                    cv2.resize(raw, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else raw
+                )
                 target_w = raw_target.shape[1]
                 analysis_w = min(target_w, int(CONFIG["sampling"]["analysis_width_px"]))
                 if analysis_w < target_w:

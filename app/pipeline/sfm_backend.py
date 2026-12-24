@@ -149,7 +149,9 @@ class COLMAPBackend(SfMBackend):
         ]
 
         total_frames = max(1, len(info.get("frames", [])))
-        if (profile.mapper_strategy == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY") and total_frames > 120:
+        if (
+            profile.mapper_strategy == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY"
+        ) and total_frames > 120:
             extractor_cmd.extend(["--SiftExtraction.max_num_features", "4096"])
 
         mask_dir = work / "masks"
