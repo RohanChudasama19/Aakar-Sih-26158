@@ -2,9 +2,99 @@
 A connected interpolated surface is not a guarantee of real-world completeness.
 """
 
+from typing import Tuple
+
 import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
+
+
+def _fill_small_interior_holes(
+    verts_sfm: np.ndarray,
+    faces: np.ndarray,
+    verts_local: np.ndarray,
+    tree_orig: cKDTree,
+    max_hole_edges: int = 12,
+    max_hole_span: float = 0.5,
+    max_cloud_dist: float = 0.5,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Seal small dense-supported interior boundary loops without bridging wide gaps."""
+    if len(faces) == 0 or len(verts_sfm) == 0 or max_hole_span <= 0 or max_cloud_dist <= 0:
+        return verts_sfm, faces
+
+    n_verts = len(verts_sfm)
+    edges = np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]).astype(np.int64, copy=False)
+    lo = np.minimum(edges[:, 0], edges[:, 1])
+    hi = np.maximum(edges[:, 0], edges[:, 1])
+    keys = lo * (n_verts + 1) + hi
+    _, first_idx, counts = np.unique(keys, return_index=True, return_counts=True)
+    bnd_edges = edges[first_idx[counts == 1]]
+    if len(bnd_edges) < 3:
+        return verts_sfm, faces
+
+    out_adj: dict[int, list[int]] = {}
+    in_count: dict[int, int] = {}
+    for u_raw, v_raw in bnd_edges:
+        u = int(u_raw)
+        v = int(v_raw)
+        out_adj.setdefault(u, []).append(v)
+        in_count[v] = in_count.get(v, 0) + 1
+
+    visited: set[int] = set()
+    added_verts: list[np.ndarray] = []
+    added_faces: list[list[int]] = []
+
+    for start in list(out_adj.keys()):
+        if start in visited or len(out_adj[start]) != 1 or in_count.get(start, 0) != 1:
+            continue
+
+        cycle = [start]
+        cur = out_adj[start][0]
+        closed = False
+        while cur not in visited and len(cycle) <= max_hole_edges:
+            if len(out_adj.get(cur, ())) != 1 or in_count.get(cur, 0) != 1:
+                break
+            if cur == start:
+                closed = True
+                break
+            cycle.append(cur)
+            cur = out_adj[cur][0]
+
+        for node in cycle:
+            visited.add(node)
+
+        k = len(cycle)
+        if not closed or k < 3 or k > max_hole_edges:
+            continue
+
+        loop_local = verts_local[cycle]
+        if float(np.max(np.ptp(loop_local, axis=0))) > max_hole_span:
+            continue
+
+        center_local = loop_local.mean(axis=0)
+        dist_center, _ = tree_orig.query(center_local)
+        if float(dist_center) > max_cloud_dist:
+            continue
+
+        next_local = np.roll(loop_local, -1, axis=0)
+        sub_centroids = (center_local + loop_local + next_local) / 3.0
+        sub_dists, _ = tree_orig.query(sub_centroids)
+        if float(np.max(sub_dists)) > max_cloud_dist:
+            continue
+
+        c_idx = n_verts + len(added_verts)
+        added_verts.append(verts_sfm[cycle].mean(axis=0))
+        for i in range(k):
+            u = cycle[i]
+            v = cycle[(i + 1) % k]
+            added_faces.append([c_idx, v, u])
+
+    if not added_verts:
+        return verts_sfm, faces
+
+    new_verts_sfm = np.vstack([verts_sfm, np.asarray(added_verts, dtype=verts_sfm.dtype)])
+    new_faces = np.vstack([faces, np.asarray(added_faces, dtype=faces.dtype)])
+    return new_verts_sfm, new_faces
 
 
 def reconstruct_surface(points, colors, cameras, max_points=150000, options=None):
@@ -297,6 +387,16 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
 
             verts_sfm = np.asarray(o3d_mesh.vertices, dtype=float)
             faces = np.asarray(o3d_mesh.triangles, dtype=np.int32)
+            vertices = transform(verts_sfm, geo)
+            verts_sfm, faces = _fill_small_interior_holes(
+                verts_sfm,
+                faces,
+                vertices,
+                tree_orig,
+                max_hole_edges=int(options.get("max_hole_edges", 12)),
+                max_hole_span=min(edge_limit * 0.6, spacing * 12.0),
+                max_cloud_dist=dist_limit,
+            )
             vertices = transform(verts_sfm, geo)
 
             clean_ply = dense_dir / "meshed-clean.ply"

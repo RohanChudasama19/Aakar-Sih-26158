@@ -124,3 +124,24 @@ def test_export_mesh_flags_empty_trimesh(monkeypatch, dummy_data):
         assert manifest["validation_results"]["GLB"] == "FAILED_VALIDATION: Empty geometry"
         assert manifest["validation_results"]["GLTF"] == "FAILED_VALIDATION: Empty geometry"
         assert manifest["validation_results"]["OBJ"] == "FAILED_VALIDATION: Empty geometry"
+
+
+def test_fbx_missing_and_env_override_discovery(monkeypatch, dummy_data):
+    from app.pipeline import exports as exports_mod
+
+    _, _, _, mesh, geo = dummy_data
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        monkeypatch.setattr(exports_mod, "_find_blender_executable", lambda: None)
+        manager = ExportManager(out, geo)
+        manager.export_mesh(mesh)
+        manifest = manager.finalize()
+        assert manifest["validation_results"]["FBX"] == "IMPLEMENTED_NOT_EXECUTED: Blender missing"
+
+        fake_blender = out / "blender.exe"
+        fake_blender.write_text("stub")
+        monkeypatch.delenv("BLENDER_PATH", raising=False)
+        monkeypatch.setenv("BLENDER_PATH", str(fake_blender))
+        monkeypatch.undo()  # restore _find_blender_executable so BLENDER_PATH is tested directly
+        monkeypatch.setenv("BLENDER_PATH", str(fake_blender))
+        assert exports_mod._find_blender_executable() == str(fake_blender)

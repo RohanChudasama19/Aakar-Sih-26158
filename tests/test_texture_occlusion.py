@@ -77,3 +77,39 @@ def test_texture_resolves_noncontiguous_preprocess_frames():
 
         textured = texture_mesh(mesh, geo, sfm, k, img_dir, options={"occlusion_test": False})
         assert textured.metadata["textured_face_fraction"] == 1.0
+
+
+def test_texture_prefers_centered_view_over_edge_clipped_view():
+    vertices = np.array([[-0.5, -0.5, 10], [0.5, -0.5, 10], [0.5, 0.5, 10], [-0.5, 0.5, 10]], dtype=float)
+    faces = np.array([[0, 1, 2], [0, 2, 3]])
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
+    geo = {"metric_state": "RELATIVE", "translation": np.zeros(3), "rotation": np.eye(3), "scale": 1.0}
+
+    # Camera 0 is translated laterally so wall sits right near image edge (x ~ 0.45 in normalized coords -> u ~ 950)
+    # Camera 1 is centered straight on the wall at equal depth -> u ~ 500
+    sfm = {
+        "poses": {
+            0: np.array([[1, 0, 0, 4.4], [0, 1, 0, 0], [0, 0, 1, 0]], dtype=float),
+            1: np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]], dtype=float),
+        }
+    }
+    k = np.array([[1000, 0, 500], [0, 1000, 500], [0, 0, 1]], dtype=float)
+
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        (tdp.parent / "masks").mkdir(exist_ok=True)
+        # Edge-heavy view = red BGR (0,0,255); centered view = green BGR (0,255,0)
+        cv2.imwrite(str(tdp / "000000.png"), np.full((1000, 1000, 3), [0, 0, 255], np.uint8))
+        cv2.imwrite(str(tdp / "000001.png"), np.full((1000, 1000, 3), [0, 255, 0], np.uint8))
+
+        textured = texture_mesh(
+            mesh,
+            geo,
+            sfm,
+            k,
+            tdp,
+            options={"occlusion_test": False, "exposure_normalization": False},
+        )
+        atlas = np.asarray(textured.visual.material.baseColorTexture)
+        # Centered green view must win
+        assert atlas[:, :, 1].mean() > atlas[:, :, 0].mean()

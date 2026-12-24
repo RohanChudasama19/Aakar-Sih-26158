@@ -1,4 +1,5 @@
 import json
+import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -141,8 +142,6 @@ class aakarTextureBackend(TextureBackend):
                     # Update inside mask
                     inside[visible_faces[occluded]] = False
                 except Exception as e:
-                    import warnings
-
                     warnings.warn(f"Occlusion testing failed: {e}")
                     pass  # Fallback to no occlusion test
 
@@ -150,8 +149,12 @@ class aakarTextureBackend(TextureBackend):
             distance = np.linalg.norm(view, axis=1)
             angle = np.abs(np.sum(normal * view, axis=1)) / (distance + 1e-9)
 
-            # Weight by resolution and viewing angle
-            weight = inside * angle / (distance**2 + 1e-9)
+            margin_x = np.minimum(triuv[:, :, 0], (w - 1) - triuv[:, :, 0]) / max(w * 0.5, 1.0)
+            margin_y = np.minimum(triuv[:, :, 1], (h - 1) - triuv[:, :, 1]) / max(h * 0.5, 1.0)
+            border_weight = np.clip(np.minimum(margin_x.min(axis=1), margin_y.min(axis=1)) * 4.0, 0.15, 1.0)
+
+            # Weight by resolution, viewing angle, and interior frame margin
+            weight = inside * angle * border_weight / (distance**2 + 1e-9)
             better = weight > score
 
             selected[better] = j
@@ -160,7 +163,8 @@ class aakarTextureBackend(TextureBackend):
 
         n_faces = len(mesh.faces)
         grid = int(np.ceil(np.sqrt(max(1, n_faces))))
-        tile = options.get("atlas_tile_size", max(4, min(32, 4096 // max(1, grid))))
+        max_atlas_size = int(options.get("max_atlas_size", 8192))
+        tile = options.get("atlas_tile_size", max(4, min(32, max_atlas_size // max(1, grid))))
         atlas_size = grid * tile
 
         atlas = np.full((atlas_size, atlas_size, 3), 120, np.uint8)
@@ -271,7 +275,7 @@ class ColmapMeshTexturerBackend(TextureBackend):
                 "--output_path",
                 str(tex_dir),
                 "--MeshTextureMapping.min_cos_normal_angle",
-                "0.18",
+                str(options.get("min_cos_normal_angle", 0.20)),
                 "--MeshTextureMapping.min_visible_vertices",
                 "2",
                 "--MeshTextureMapping.view_selection_smoothing_iterations",
@@ -336,7 +340,8 @@ class ColmapMeshTexturerBackend(TextureBackend):
                 "COLMAP mesh_texturer (MRF view-selection smoothing + photometric color correction)"
             )
             return loaded
-        except Exception:
+        except Exception as exc:
+            warnings.warn(f"COLMAP mesh_texturer failed ({exc}); falling back to aakarTextureBackend", stacklevel=2)
             return aakarTextureBackend().run(mesh, geo, sfm, k, directory, options)
 
 

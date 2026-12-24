@@ -1,8 +1,11 @@
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import Optional
 
 import laspy
 import numpy as np
@@ -20,6 +23,29 @@ def hash_file(filepath):
         for byte_block in iter(lambda: f.read(4096), b""):
             sha256_hash.update(byte_block)
     return sha256_hash.hexdigest()
+
+
+def _find_blender_executable() -> Optional[str]:
+    """Locate Blender binary via BLENDER_PATH, PATH, or default desktop install paths."""
+    env_bin = os.environ.get("BLENDER_PATH")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+
+    on_path = shutil.which("blender")
+    if on_path:
+        return on_path
+
+    win_root = Path(r"C:\Program Files\Blender Foundation")
+    if win_root.is_dir():
+        for exe in sorted(win_root.glob("Blender*/blender.exe"), reverse=True):
+            if exe.is_file():
+                return str(exe)
+
+    mac_bin = Path("/Applications/Blender.app/Contents/MacOS/Blender")
+    if mac_bin.is_file():
+        return str(mac_bin)
+
+    return None
 
 
 def _loaded_has_geometry(loaded) -> bool:
@@ -161,7 +187,6 @@ class ExportManager:
 
         # Validate OBJ Portability
         try:
-            import shutil
             import tempfile
 
             with tempfile.TemporaryDirectory() as td:
@@ -194,7 +219,7 @@ class ExportManager:
             self.log_file(obj_path, "OBJ", status=f"FAILED_VALIDATION: Portability error: {e}")
 
         # FBX (if available)
-        blender = shutil.which("blender")
+        blender = _find_blender_executable()
         if blender:
             fbx_path = out_mesh / "model.fbx"
             script = Path(__file__).resolve().parents[2] / "scripts" / "export_fbx.py"
@@ -204,6 +229,7 @@ class ExportManager:
                     check=True,
                     timeout=180,
                     capture_output=True,
+                    text=True,
                 )
 
                 # Verify FBX by re-importing
@@ -213,11 +239,13 @@ class ExportManager:
                     check=True,
                     timeout=180,
                     capture_output=True,
+                    text=True,
                 )
                 self.log_file(fbx_path, "FBX")
 
-            except Exception:
-                self.manifest["validation_results"]["FBX"] = "FAILED_VALIDATION: Blender conversion failed"
+            except Exception as exc:
+                detail = str(exc).splitlines()[0][:120] if str(exc) else type(exc).__name__
+                self.manifest["validation_results"]["FBX"] = f"FAILED_VALIDATION: Blender conversion failed ({detail})"
         else:
             self.manifest["validation_results"]["FBX"] = "IMPLEMENTED_NOT_EXECUTED: Blender missing"
 
@@ -357,8 +385,7 @@ class ExportManager:
             },
             {
                 "Format": "FBX",
-                "Available": "FBX" in self.manifest["validation_results"]
-                and "VERIFIED" in self.manifest["validation_results"]["FBX"],
+                "Available": self.manifest["validation_results"].get("FBX", "") == "VERIFIED",
                 "Verified": self.manifest["validation_results"].get("FBX", "") == "VERIFIED",
                 "Metric requirement": False,
                 "CRS": False,
