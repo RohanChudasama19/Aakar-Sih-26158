@@ -4,7 +4,7 @@ import {
   MousePointer2, Ruler, Navigation, SplitSquareVertical, Navigation2, Square, X,
   Video, MapPin, Layers, Share2, Expand, Shrink, LocateFixed, PersonStanding, 
   Plane, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, RotateCcw, RotateCw,
-  Gauge, Maximize, Orbit, Crosshair, Box, BoxSelect
+  Gauge, Maximize, Orbit, Crosshair, Box, BoxSelect, Tag
 } from 'lucide-react';
 import { AAKARViewer } from '../components/viewer/AAKARViewer';
 import styles from './Workspace.module.css';
@@ -99,7 +99,10 @@ const Workspace = () => {
              <button className={`${styles.toolBtn} ${activeLayer === 'textured' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('textured'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Textured"><Box size={16} /></button>
              <button className={`${styles.toolBtn} ${activeLayer === 'mesh' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('mesh'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Solid Mesh"><Layers size={16} /></button>
              <button className={`${styles.toolBtn} ${wireframe ? styles.active : ''}`} onClick={() => {setWireframe(true); if(window.setWireframe)window.setWireframe(true);}} title="Wireframe"><BoxSelect size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeLayer === 'dense' ? styles.active : ''}`} onClick={() => {setActiveLayer('dense'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Point Cloud"><MapPin size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeLayer === 'dense' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('dense'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Point Cloud"><MapPin size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeLayer === 'sparse' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('sparse'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Sparse Cloud"><Share2 size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeLayer === 'semantic' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('semantic'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Semantic"><Tag size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeLayer === 'confidence' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('confidence'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Confidence"><Gauge size={16} /></button>
            </div>
 
            <div className={styles.toolGroup}>

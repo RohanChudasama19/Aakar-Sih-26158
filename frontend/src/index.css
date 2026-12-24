@@ -382,3 +382,49 @@ button {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-secondary);
 }
+
+/* 3D Viewer Overlay Legends */
+.viewer-legend {
+  background: var(--glass-bg, rgba(13, 29, 34, 0.88));
+  border: 1px solid var(--glass-border, rgba(35, 64, 71, 0.6));
+  border-radius: var(--radius-sm, 8px);
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-primary, #f3f7f8);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-subtle, 0 4px 20px rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+}
+
+.legend-title {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #8fa5aa);
+  margin-bottom: 6px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+
+.legend-note {
+  font-size: 11px;
+  color: var(--text-secondary, #8fa5aa);
+  margin-top: 4px;
+}
+

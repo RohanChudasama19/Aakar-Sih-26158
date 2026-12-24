@@ -121,11 +121,16 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   let gridHelper = null;
 
   // ── Resize observer ──
+  let _resizeRaf = 0;
   const resizeObs = new ResizeObserver(() => {
     if (disposed) return;
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    camera.aspect = container.clientWidth / container.clientHeight;
-    camera.updateProjectionMatrix();
+    cancelAnimationFrame(_resizeRaf);
+    _resizeRaf = requestAnimationFrame(() => {
+      if (disposed || !container.clientWidth || !container.clientHeight) return;
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+    });
   });
   resizeObs.observe(container);
 

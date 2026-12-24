@@ -30,6 +30,7 @@ function App() {
           <Route path="projects" element={<ProjectList />} />
           <Route path="projects/:projectId" element={<ProjectDetail />} />
           
+          <Route path="missions" element={<MissionSelector toolName="Mission Detail" toolRoute="missions" />} />
           <Route path="missions/:jobId" element={<MissionDetail />} />
           <Route path="missions/:jobId/processing" element={<MissionDetail />} />
           
