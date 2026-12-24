@@ -86,7 +86,11 @@ def test_job_options_profile_persisted(monkeypatch):
     with TestClient(app) as c:
         r = c.post(
             "/api/jobs",
-            files={"video": ("clip.mp4", b"fakevideo"), "gps": ("gps.csv", gps_csv), "flight": ("flight.json", flight_json)},
+            files={
+                "video": ("clip.mp4", b"fakevideo"),
+                "gps": ("gps.csv", gps_csv),
+                "flight": ("flight.json", flight_json),
+            },
             data={"engine": "colmap", "max_frames": "250", "options": json.dumps({"profile": "FAST_QUALITY"})},
         )
         assert r.status_code == 202

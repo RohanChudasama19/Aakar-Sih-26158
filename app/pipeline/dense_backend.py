@@ -168,12 +168,22 @@ class ColmapPatchMatchBackend(DenseBackend):
                 # max_image_size (1600px) with radius=5, step=2, iter=4, 8 views (~4.5 min on RTX 3050)
                 # for full-res dense coverage; longer flights scale to stay under the 15-min target.
                 is_dense_flight = len(image_files) <= 120
-                pm_max_size = int(profile["max_image_size"]) if is_dense_flight else int(profile.get("patchmatch_max_image_size", profile["max_image_size"]))
+                pm_max_size = (
+                    int(profile["max_image_size"])
+                    if is_dense_flight
+                    else int(profile.get("patchmatch_max_image_size", profile["max_image_size"]))
+                )
                 if profile["name"] == "FAST_QUALITY" and not is_dense_flight:
                     pm_max_size = max(pm_max_size, 1280)
                 eff_window_radius = int(profile["window_radius"])
-                eff_window_step = max(int(profile["window_step"]), 2) if profile["name"] == "FAST_QUALITY" else int(profile["window_step"])
-                eff_num_iterations = max(int(profile["num_iterations"]), 4) if is_dense_flight else int(profile["num_iterations"])
+                eff_window_step = (
+                    max(int(profile["window_step"]), 2)
+                    if profile["name"] == "FAST_QUALITY"
+                    else int(profile["window_step"])
+                )
+                eff_num_iterations = (
+                    max(int(profile["num_iterations"]), 4) if is_dense_flight else int(profile["num_iterations"])
+                )
                 eff_num_views = max(int(profile.get("num_matching_views", 8)), 8)
                 min_tri_angle = "2.5" if is_dense_flight else "2.5"
 
@@ -291,7 +301,11 @@ class ColmapPatchMatchBackend(DenseBackend):
                                 continue
                             shared = len(img_pts.intersection(points_map.get(other, set())))
                             c_other = centers_map.get(other)
-                            baseline = float(np.linalg.norm(c_img - c_other)) if (c_img is not None and c_other is not None) else min_baseline
+                            baseline = (
+                                float(np.linalg.norm(c_img - c_other))
+                                if (c_img is not None and c_other is not None)
+                                else min_baseline
+                            )
                             entry = (shared, -abs(ref_images.index(img) - ref_images.index(other)), other)
                             if min_baseline <= 0 or baseline >= min_baseline:
                                 separated.append(entry)
@@ -300,7 +314,11 @@ class ColmapPatchMatchBackend(DenseBackend):
 
                         separated.sort(reverse=True)
                         fallback.sort(reverse=True)
-                        ranked = separated if len([e for e in separated if e[0] > 0]) >= min(num_views, 4) else (separated + fallback)
+                        ranked = (
+                            separated
+                            if len([e for e in separated if e[0] > 0]) >= min(num_views, 4)
+                            else (separated + fallback)
+                        )
                         best_sources = [x[2] for x in ranked[:num_views]]
 
                         source_counts.append(len(best_sources))
@@ -360,7 +378,11 @@ class ColmapPatchMatchBackend(DenseBackend):
 
                 # 3. Stereo Fusion
                 progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
-                used_min_pixels = min(int(profile.get("min_num_pixels", 4)), 3) if is_dense_flight else int(profile.get("min_num_pixels", 4))
+                used_min_pixels = (
+                    min(int(profile.get("min_num_pixels", 4)), 3)
+                    if is_dense_flight
+                    else int(profile.get("min_num_pixels", 4))
+                )
                 fused_ply = dense_dir / "fused.ply"
                 input_type = "geometric" if profile["geom_consistency"] else "photometric"
                 cmd_fusion = [
@@ -404,7 +426,9 @@ class ColmapPatchMatchBackend(DenseBackend):
                         progress(88, "Re-fusing dense cloud at min_num_pixels=2 for fuller surface coverage")
                         cmd_fusion_relaxed = list(cmd_fusion)
                         cmd_fusion_relaxed[cmd_fusion_relaxed.index("--StereoFusion.min_num_pixels") + 1] = "2"
-                        r_fusion2 = subprocess.run(cmd_fusion_relaxed, check=True, capture_output=True, text=True, env=env)
+                        r_fusion2 = subprocess.run(
+                            cmd_fusion_relaxed, check=True, capture_output=True, text=True, env=env
+                        )
                         with open(dense_dir / "fusion_log.txt", "a") as f:
                             f.write("\n--- RELAXED FUSION (min_num_pixels=2) ---\n")
                             f.write(r_fusion2.stdout + "\n" + r_fusion2.stderr)

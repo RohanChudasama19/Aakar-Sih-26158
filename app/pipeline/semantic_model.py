@@ -78,7 +78,9 @@ class SemanticPipeline:
             sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             sess_opts.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
             avail = ort.get_available_providers()
-            providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail] or ["CPUExecutionProvider"]
+            providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail] or [
+                "CPUExecutionProvider"
+            ]
             self.session = ort.InferenceSession(str(path), sess_options=sess_opts, providers=providers)
             self.input_name = self.session.get_inputs()[0].name
             self.output_name = self.session.get_outputs()[0].name

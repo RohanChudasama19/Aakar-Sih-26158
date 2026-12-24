@@ -269,6 +269,7 @@ def main():
             best_miou = miou
             if not args.smoke_test and not args.mini_overfit:
                 import datetime
+
                 torch.save(
                     {
                         "epoch": epoch + 1,
@@ -278,12 +279,13 @@ def main():
                         "class_map": CLASS_NAMES,
                         "architecture": "LRASPP MobileNetV3-Large",
                         "training_config": {"batch_size": args.batch_size, "crop": args.crop_size},
-                        "timestamp": datetime.datetime.utcnow().isoformat()
+                        "timestamp": datetime.datetime.utcnow().isoformat(),
                     },
                     "best_model.pth",
                 )
 
     import datetime
+
     torch.save(
         {
             "epoch": epoch + 1,
@@ -293,7 +295,7 @@ def main():
             "class_map": CLASS_NAMES,
             "architecture": "LRASPP MobileNetV3-Large",
             "training_config": {"batch_size": args.batch_size, "crop": args.crop_size},
-            "timestamp": datetime.datetime.utcnow().isoformat()
+            "timestamp": datetime.datetime.utcnow().isoformat(),
         },
         "last_model.pth",
     )

@@ -291,7 +291,9 @@ class COLMAPBackend(SfMBackend):
                 if reg_n >= last_reported[0] + 5 or reg_n == total_frames:
                     last_reported[0] = reg_n
                     pct = min(39.0, 32.0 + 7.0 * reg_n / total_frames)
-                    progress_callback(pct, f"COLMAP {profile.mapper_strategy}: registered {reg_n}/{total_frames} frames")
+                    progress_callback(
+                        pct, f"COLMAP {profile.mapper_strategy}: registered {reg_n}/{total_frames} frames"
+                    )
 
         colmap.run(mapper_cmd, work, on_line=_on_mapper_line)
 
@@ -302,7 +304,16 @@ class COLMAPBackend(SfMBackend):
             best_dir = max(choices_local, key=lambda p: p.stat().st_size).parent
             out_txt.mkdir(exist_ok=True)
             colmap.run(
-                [colmap_exe, "model_converter", "--input_path", best_dir, "--output_path", out_txt, "--output_type", "TXT"],
+                [
+                    colmap_exe,
+                    "model_converter",
+                    "--input_path",
+                    best_dir,
+                    "--output_path",
+                    out_txt,
+                    "--output_type",
+                    "TXT",
+                ],
                 work,
             )
             parsed = {}
@@ -329,7 +340,10 @@ class COLMAPBackend(SfMBackend):
         best_model_path, poses = _convert_and_count(models, textdir)
 
         if profile.mapper_strategy == "GLOBAL_FAST" and len(poses) < max(3, int(total_frames * 0.85)):
-            progress_callback(36, f"Global mapper registered {len(poses)}/{total_frames}; running incremental GPU mapper for full coverage")
+            progress_callback(
+                36,
+                f"Global mapper registered {len(poses)}/{total_frames}; running incremental GPU mapper for full coverage",
+            )
             models_inc = work / "sparse_incremental"
             models_inc.mkdir(exist_ok=True)
             inc_cmd = [

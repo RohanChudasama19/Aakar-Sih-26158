@@ -10,5 +10,6 @@ def test_fast_quality_profile_parsing():
     assert profile["num_matching_views"] == 6
     assert profile["geom_consistency"] is True
 
-if __name__ == '__main__':
-    pytest.main(['-q', 'tests/test_profile_parsing.py'])
+
+if __name__ == "__main__":
+    pytest.main(["-q", "tests/test_profile_parsing.py"])

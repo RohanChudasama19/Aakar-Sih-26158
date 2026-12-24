@@ -77,7 +77,7 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             local_spacing = tree_orig.query(xyz, k=6)[0][:, -1]
             distance, nearest_orig = tree_orig.query(vertices)
 
-            mesh_resolution = extent / (2 ** depth)
+            mesh_resolution = extent / (2**depth)
             effective_spacing = max(spacing, mesh_resolution)
             tolerance = np.clip(local_spacing[nearest_orig] * 1.8, effective_spacing * 1.5, effective_spacing * 5)
             density = np.asarray(density)
@@ -172,7 +172,11 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
 
             out_ply = dense_dir / "meshed-delaunay.ply"
             mesher_used = "COLMAP_DELAUNAY"
-            mesher_params = {"quality_regularization": 1.0, "max_side_length_factor": 22, "max_side_length_percentile": 99}
+            mesher_params = {
+                "quality_regularization": 1.0,
+                "max_side_length_factor": 22,
+                "max_side_length_percentile": 99,
+            }
             try:
                 cmd = [
                     colmap_exe,
@@ -332,7 +336,9 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
                 "unobserved_face_ratio": float(np.mean(unobserved)),
                 "average_dense_cloud_distance": float(np.mean(dist_to_cloud)),
                 "p95_dense_cloud_distance": float(np.percentile(dist_to_cloud, 95)),
-                "method": "COLMAP_Poisson_trimmed_smoothed" if mesher_used == "COLMAP_POISSON" else "COLMAP_3D_Delaunay_visibility_graph_cut",
+                "method": "COLMAP_Poisson_trimmed_smoothed"
+                if mesher_used == "COLMAP_POISSON"
+                else "COLMAP_3D_Delaunay_visibility_graph_cut",
                 "surface_quality": "CONNECTED_SURFACE_ESTIMATE" if largest >= 0.6 else "FRAGMENTED_SURFACE",
                 "watertight": False,
             }
@@ -348,6 +354,7 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
     mesh, report = runner.run(xyz, rgb, cameras, max_points, options)
 
     import open3d as o3d
+
     o3d_mesh = o3d.geometry.TriangleMesh()
     o3d_mesh.vertices = o3d.utility.Vector3dVector(mesh.vertices)
     o3d_mesh.triangles = o3d.utility.Vector3iVector(mesh.faces)

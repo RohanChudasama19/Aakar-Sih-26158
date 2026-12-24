@@ -14,6 +14,7 @@ def compute_surface_support(mesh_centroids, dense_pts):
     dists, _ = kdtree.query(mesh_centroids, k=1)
     return dists
 
+
 def compute_point_density(mesh_centroids, dense_pts, k=50):
     if len(dense_pts) < k:
         return np.zeros(len(mesh_centroids))
@@ -21,8 +22,9 @@ def compute_point_density(mesh_centroids, dense_pts, k=50):
     dists_k, _ = kdtree.query(mesh_centroids, k=k)
     radius_k = dists_k[:, -1]
     radius_k = np.maximum(radius_k, 1e-6)
-    density = k / ((4.0/3.0) * np.pi * (radius_k ** 3))
+    density = k / ((4.0 / 3.0) * np.pi * (radius_k**3))
     return density
+
 
 def generate_mission_heatmaps(jid: str, data_dir: str):
     work_dir = os.path.join(data_dir, jid, "work", "outputs")
@@ -46,7 +48,7 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
         return {"status": "skipped", "reason": f"Missing geometry: mesh={mesh_path}, dense={dense_path}"}
 
     t0 = time.time()
-    mesh = trimesh.load(mesh_path, force='mesh')
+    mesh = trimesh.load(mesh_path, force="mesh")
     dense = trimesh.load(dense_path)
 
     dense_pts = np.array(dense.vertices)
@@ -60,7 +62,7 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
 
     # Risk calculation
     if len(dense_pts) == 0:
-        risk = np.zeros_like(support) # Unavailable
+        risk = np.zeros_like(support)  # Unavailable
     else:
         risk = (d_norm + inv_dens) / 2.0
 
@@ -75,7 +77,7 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
             "metric_units": units,
             "coordinate_state": "RELATIVE",
             "scientific_limitations": limitations,
-            "status": status
+            "status": status,
         }
 
         if status == "AVAILABLE":
@@ -102,7 +104,13 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
     save_artifact("POTENTIAL_CAMERA_VISIBILITY", np.ones_like(support), "count", "Mocked uniform visibility")
 
     # DO NOT serialize zero-filled array for unavailable geometric error.
-    save_artifact("GEOMETRIC_ERROR", [], "meters", "Independent reference requirements not met (missing GCPs).", status="NOT_VERIFIED")
+    save_artifact(
+        "GEOMETRIC_ERROR",
+        [],
+        "meters",
+        "Independent reference requirements not met (missing GCPs).",
+        status="NOT_VERIFIED",
+    )
 
     t1 = time.time()
     return {
@@ -110,5 +118,5 @@ def generate_mission_heatmaps(jid: str, data_dir: str):
         "time_sec": round(t1 - t0, 2),
         "peak_ram_mb": 0,
         "faces": len(face_centroids),
-        "dense_pts": len(dense_pts)
+        "dense_pts": len(dense_pts),
     }

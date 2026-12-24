@@ -123,7 +123,9 @@ async def protect(request: Request, call_next):
                 pass
 
         if not authorized:
-            return Response("Authentication required", status_code=401, headers={"WWW-Authenticate": "Basic realm=\"AAKAR\""})
+            return Response(
+                "Authentication required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="AAKAR"'}
+            )
 
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -165,23 +167,24 @@ def favicon():
     return Response(content=b"", media_type="image/x-icon", status_code=204)
 
 
-@app.get('/api/system/info')
+@app.get("/api/system/info")
 def system_info():
     try:
         disk = shutil.disk_usage(DATA.as_posix())
         return {
-            'disk_total': disk.total,
-            'disk_used': disk.used,
-            'disk_free': disk.free,
-            'data_dir': DATA.as_posix(),
-            'cpu_percent': psutil.cpu_percent(interval=0.1),
-            'mem_percent': psutil.virtual_memory().percent,
-            'version': '1.0.0 (Phase 5)',
-            'colmap_path': shutil.which('colmap') or 'Not Found',
-            'python_version': platform.python_version()
+            "disk_total": disk.total,
+            "disk_used": disk.used,
+            "disk_free": disk.free,
+            "data_dir": DATA.as_posix(),
+            "cpu_percent": psutil.cpu_percent(interval=0.1),
+            "mem_percent": psutil.virtual_memory().percent,
+            "version": "1.0.0 (Phase 5)",
+            "colmap_path": shutil.which("colmap") or "Not Found",
+            "python_version": platform.python_version(),
         }
     except Exception as e:
         return {"error": str(e)}
+
 
 @app.get("/api/health")
 def health():
@@ -229,7 +232,7 @@ async def submit(
     imu: UploadFile | None = File(None),
     barometer: UploadFile | None = File(None),
     intrinsics: UploadFile | None = File(None),
-        rtk: UploadFile | None = File(None),
+    rtk: UploadFile | None = File(None),
     checkpoints: UploadFile | None = File(None),
     segmentation: UploadFile | None = File(None),
     depth: UploadFile | None = File(None),
@@ -255,7 +258,7 @@ async def submit(
     if free < estimated_need_bytes:
         raise HTTPException(
             413,
-            f"INSUFFICIENT_DISK_SPACE: Estimated requirement ~{estimated_need_bytes/(1024**3):.2f} GB, but only {free/(1024**3):.2f} GB available on volume."
+            f"INSUFFICIENT_DISK_SPACE: Estimated requirement ~{estimated_need_bytes / (1024**3):.2f} GB, but only {free / (1024**3):.2f} GB available on volume.",
         )
 
     health = queue_health()
@@ -322,7 +325,9 @@ async def submit(
         else:
             from app.schemas import derive_metadata_from_video
 
-            derive_metadata_from_video(inputs / ("video" + ext), mission_name=name.strip(), out_path=inputs / "flight.json")
+            derive_metadata_from_video(
+                inputs / ("video" + ext), mission_name=name.strip(), out_path=inputs / "flight.json"
+            )
         if (inputs / "intrinsics.json").exists():
             json.loads((inputs / "intrinsics.json").read_text())
         if (inputs / "checkpoints.csv").exists():
@@ -445,10 +450,12 @@ class ProjectCreate(BaseModel):
     description: str = ""
     location: str = ""
 
+
 class ProjectUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     location: str | None = None
+
 
 @app.get("/api/projects")
 def list_projects():
@@ -463,6 +470,7 @@ def list_projects():
             res.append(data)
         return res
 
+
 @app.post("/api/projects", status_code=201)
 def create_project(data: ProjectCreate):
     if not 1 <= len(data.name.strip()) <= 160:
@@ -471,6 +479,7 @@ def create_project(data: ProjectCreate):
     with Session.begin() as s:
         s.add(p)
     return serialize_project(p)
+
 
 @app.get("/api/projects/{pid}")
 def get_project(pid: str):
@@ -481,6 +490,7 @@ def get_project(pid: str):
         data = serialize_project(p)
         data["mission_count"] = s.query(Job).filter(Job.project_id == pid).count()
         return data
+
 
 @app.patch("/api/projects/{pid}")
 def update_project(pid: str, data: ProjectUpdate):
@@ -499,6 +509,7 @@ def update_project(pid: str, data: ProjectUpdate):
         p.updated_at = time.time()
         return serialize_project(p)
 
+
 @app.delete("/api/projects/{pid}")
 def archive_project(pid: str):
     with Session.begin() as s:
@@ -508,6 +519,7 @@ def archive_project(pid: str):
         p.archived_at = time.time()
         p.updated_at = time.time()
         return serialize_project(p)
+
 
 @app.post("/api/projects/{pid}/restore")
 def restore_project(pid: str):
@@ -519,6 +531,7 @@ def restore_project(pid: str):
         p.updated_at = time.time()
         return serialize_project(p)
 
+
 @app.get("/api/projects/{pid}/missions")
 def get_project_missions(pid: str):
     with Session() as s:
@@ -527,7 +540,6 @@ def get_project_missions(pid: str):
             raise HTTPException(404, "Project not found")
         jobs = s.query(Job).filter(Job.project_id == pid).order_by(Job.created.desc()).all()
         return [serialize(j) for j in jobs]
-
 
 
 @app.delete("/api/jobs/{jid}")
@@ -562,7 +574,8 @@ def jobs():
             res.append(d)
         return res
 
-_JID_RE = _re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
+_JID_RE = _re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
 
 def get_job(jid, include_reps=True):
     if not jid or not _JID_RE.match(jid):
@@ -712,6 +725,7 @@ def artifact(jid: str, filename: str):
 @app.get("/api/jobs/{jid}/representations")
 def representations(jid: str):
     return get_job_representations(jid, get_job(jid, include_reps=False))
+
 
 def get_job_representations(jid: str, data: dict):
     """
@@ -1207,39 +1221,58 @@ def _fmt(v) -> str:
     return f"{v:.4f}"
 
 
-VALID_SPA_ROUTES = {"", "projects", "missions", "new", "workspace", "analytics", "quality", "models", "exports", "settings"}
+VALID_SPA_ROUTES = {
+    "",
+    "projects",
+    "missions",
+    "new",
+    "workspace",
+    "analytics",
+    "quality",
+    "models",
+    "exports",
+    "settings",
+}
 
-@app.get('/api/jobs/{jid}/heatmaps/{metric}')
+
+@app.get("/api/jobs/{jid}/heatmaps/{metric}")
 def get_heatmap_artifact(jid: str, metric: str):
     get_job(jid)  # Validate job format/exists
     # Prevent traversal
-    if '..' in metric or '/' in metric or '\\\\' in metric:
-        raise HTTPException(400, 'Invalid metric name')
+    if ".." in metric or "/" in metric or "\\\\" in metric:
+        raise HTTPException(400, "Invalid metric name")
 
-    base_dir = DATA / jid / 'work' / 'outputs' / 'heatmaps'
+    base_dir = DATA / jid / "work" / "outputs" / "heatmaps"
     json_path = base_dir / f"{metric}.json"
     bin_path = base_dir / f"{metric}.bin"
 
     if not json_path.exists() or not bin_path.exists():
-        raise HTTPException(404, 'Heatmap artifact not found')
+        raise HTTPException(404, "Heatmap artifact not found")
 
-    return FileResponse(bin_path, media_type='application/octet-stream', headers={
-        "X-Heatmap-Metadata": str(json_path.name) # Simple way to indicate metadata is available
-    })
+    return FileResponse(
+        bin_path,
+        media_type="application/octet-stream",
+        headers={
+            "X-Heatmap-Metadata": str(json_path.name)  # Simple way to indicate metadata is available
+        },
+    )
 
-@app.get('/api/jobs/{jid}/heatmaps/{metric}/metadata')
+
+@app.get("/api/jobs/{jid}/heatmaps/{metric}/metadata")
 def get_heatmap_metadata(jid: str, metric: str):
     get_job(jid)
-    if '..' in metric or '/' in metric or '\\\\' in metric:
-        raise HTTPException(400, 'Invalid metric name')
+    if ".." in metric or "/" in metric or "\\\\" in metric:
+        raise HTTPException(400, "Invalid metric name")
 
-    json_path = DATA / jid / 'work' / 'outputs' / 'heatmaps' / f"{metric}.json"
+    json_path = DATA / jid / "work" / "outputs" / "heatmaps" / f"{metric}.json"
     if not json_path.exists():
-        raise HTTPException(404, 'Heatmap metadata not found')
+        raise HTTPException(404, "Heatmap metadata not found")
 
     import json
-    with open(json_path, 'r') as f:
+
+    with open(json_path, "r") as f:
         return json.load(f)
+
 
 @app.exception_handler(404)
 async def custom_404_handler(request: Request, exc: HTTPException):
@@ -1261,6 +1294,3 @@ async def custom_404_handler(request: Request, exc: HTTPException):
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
-
-
-

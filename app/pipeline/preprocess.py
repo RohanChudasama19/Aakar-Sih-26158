@@ -207,13 +207,19 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                 if detector is not None:
                     h_raw, w_raw = raw.shape[:2]
                     infer_scale = min(1.0, 640.0 / max(h_raw, w_raw))
-                    small_bgr = cv2.resize(raw, None, fx=infer_scale, fy=infer_scale, interpolation=cv2.INTER_AREA) if infer_scale < 1.0 else raw
+                    small_bgr = (
+                        cv2.resize(raw, None, fx=infer_scale, fy=infer_scale, interpolation=cv2.INTER_AREA)
+                        if infer_scale < 1.0
+                        else raw
+                    )
                     rgb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2RGB)
                     cls_mask, conf_map, dyn_mask = detector.infer_image(rgb)
                     sem_payload = (cls_mask.astype(np.uint8), conf_map.astype(np.float16))
                     if np.any(dyn_mask):
                         if dyn_mask.shape[:2] != (h_raw, w_raw):
-                            dyn_mask = cv2.resize(dyn_mask.astype(np.uint8), (w_raw, h_raw), interpolation=cv2.INTER_NEAREST).astype(bool)
+                            dyn_mask = cv2.resize(
+                                dyn_mask.astype(np.uint8), (w_raw, h_raw), interpolation=cv2.INTER_NEAREST
+                            ).astype(bool)
                         mask = np.full(raw.shape[:2], 255, np.uint8)
                         mask[dyn_mask] = 0
                         masked += 1
@@ -227,7 +233,9 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                     if dyn_mask_arr is not None:
                         norm_img[dyn_mask_arr == 0] = 0
                     if detector is not None:
-                        full_mask = dyn_mask_arr if dyn_mask_arr is not None else np.full(raw_img.shape[:2], 255, np.uint8)
+                        full_mask = (
+                            dyn_mask_arr if dyn_mask_arr is not None else np.full(raw_img.shape[:2], 255, np.uint8)
+                        )
                         cv2.imwrite(str(mask_dir / (fname + ".png")), full_mask, png_params)
                     if sem_data is not None:
                         np.savez_compressed(sem_cache_dir / f"{fname}.npz", cls=sem_data[0], conf=sem_data[1])
@@ -236,7 +244,10 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                 io_futures.append(io_pool.submit(_write_frame_bundle, raw, name, mask, sem_payload))
                 exported += 1
                 if exported % 20 == 0 or exported == len(selected_map):
-                    notify(6.0 + 4.0 * exported / max(1, len(selected_map)), f"Prepared {exported}/{len(selected_map)} keyframes")
+                    notify(
+                        6.0 + 4.0 * exported / max(1, len(selected_map)),
+                        f"Prepared {exported}/{len(selected_map)} keyframes",
+                    )
             idx2 += 1
         for fut in io_futures:
             fut.result()

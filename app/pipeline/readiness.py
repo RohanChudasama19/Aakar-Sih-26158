@@ -432,7 +432,9 @@ def perform_analysis(
     return report
 
 
-def evaluate_extracted(frames_data: List[Dict], gps_rows: List[Dict], meta: Dict, intrinsics: Optional[CameraModel] = None) -> Dict:
+def evaluate_extracted(
+    frames_data: List[Dict], gps_rows: List[Dict], meta: Dict, intrinsics: Optional[CameraModel] = None
+) -> Dict:
     if len(frames_data) < 3:
         return {"status": "NOT_READY", "blocking_reasons": ["Could not extract enough valid frames."]}
 
@@ -513,7 +515,11 @@ def evaluate_extracted(frames_data: List[Dict], gps_rows: List[Dict], meta: Dict
 
     return {
         "status": status,
-        "scores": {"overall_readiness_score": score, "connectivity_ratio": lcc_ratio, "sharpness_ratio": 1.0 - blur_ratio},
+        "scores": {
+            "overall_readiness_score": score,
+            "connectivity_ratio": lcc_ratio,
+            "sharpness_ratio": 1.0 - blur_ratio,
+        },
         "blocking_reasons": blocking,
         "warnings": warnings,
         "recommendations": [],
@@ -524,4 +530,3 @@ def evaluate_extracted(frames_data: List[Dict], gps_rows: List[Dict], meta: Dict
             "largest_component_size": largest_cc,
         },
     }
-

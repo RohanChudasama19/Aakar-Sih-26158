@@ -21,6 +21,7 @@ def test_fast_quality_profile_resolution():
     assert dense_prof["num_iterations"] == FAST_QUALITY_V1["dense_settings"]["num_iterations"]
     assert dense_prof["min_num_pixels"] == FAST_QUALITY_V1["fusion_settings"]["min_num_pixels"]
 
+
 def test_centralized_profile_config():
     assert FAST_QUALITY_V1["candidate_budget"] == 400
     assert FAST_QUALITY_V1["sfm_budget"] == 250

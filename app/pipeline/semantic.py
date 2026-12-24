@@ -238,8 +238,7 @@ class ModelSemanticBackend(SemanticBackend):
                 face_class_obs.append(f_cls)
                 face_conf_obs.append(f_conf)
                 face_dyn_obs.append(
-                    (f_conf > 0)
-                    & ((f_cls == UAVidClass.MOVING_CAR.value) | (f_cls == UAVidClass.HUMAN.value))
+                    (f_conf > 0) & ((f_cls == UAVidClass.MOVING_CAR.value) | (f_cls == UAVidClass.HUMAN.value))
                 )
 
             if n_points > 0:
@@ -248,8 +247,7 @@ class ModelSemanticBackend(SemanticBackend):
                 pt_class_obs.append(p_cls)
                 pt_conf_obs.append(p_conf)
                 pt_dyn_obs.append(
-                    (p_conf > 0)
-                    & ((p_cls == UAVidClass.MOVING_CAR.value) | (p_cls == UAVidClass.HUMAN.value))
+                    (p_conf > 0) & ((p_cls == UAVidClass.MOVING_CAR.value) | (p_cls == UAVidClass.HUMAN.value))
                 )
 
         if processed_images == 0:
@@ -276,9 +274,9 @@ class ModelSemanticBackend(SemanticBackend):
             point_confidences = pt_confs.astype(np.float32)
             if options.get("temporal_confirm", True) and pt_dyn_obs:
                 confirmed_pt_dyn = self.ai.temporally_confirm_dynamics(pt_dyn_obs)
-                point_labels[
-                    (point_labels == CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"]) & confirmed_pt_dyn
-                ] = CLASS_TO_ID["TEMPORALLY_CONFIRMED_DYNAMIC"]
+                point_labels[(point_labels == CLASS_TO_ID["SEMANTIC_DYNAMIC_CANDIDATE"]) & confirmed_pt_dyn] = (
+                    CLASS_TO_ID["TEMPORALLY_CONFIRMED_DYNAMIC"]
+                )
         else:
             point_labels = np.full(n_points, CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
             point_confidences = np.zeros(n_points, dtype=np.float32)
@@ -356,7 +354,9 @@ def _compute_up_basis(pts_local, sfm, geo, is_metric):
         except Exception:
             up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
-    ref = np.array([1.0, 0.0, 0.0], dtype=np.float64) if abs(up[0]) < 0.9 else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    ref = (
+        np.array([1.0, 0.0, 0.0], dtype=np.float64) if abs(up[0]) < 0.9 else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    )
     u = np.cross(ref, up)
     u /= max(float(np.linalg.norm(u)), 1e-8)
     v = np.cross(up, u)
@@ -369,15 +369,25 @@ def _extract_mesh_face_rgb(mesh, centroids, pts_local, pt_colors):
         vis = getattr(mesh, "visual", None)
         if vis is not None:
             kind = getattr(vis, "kind", None)
-            if kind == "face" and getattr(vis, "face_colors", None) is not None and len(vis.face_colors) == len(mesh.faces):
+            if (
+                kind == "face"
+                and getattr(vis, "face_colors", None) is not None
+                and len(vis.face_colors) == len(mesh.faces)
+            ):
                 return _normalize_rgb(vis.face_colors)
-            if kind == "vertex" and getattr(vis, "vertex_colors", None) is not None and len(vis.vertex_colors) == len(mesh.vertices):
+            if (
+                kind == "vertex"
+                and getattr(vis, "vertex_colors", None) is not None
+                and len(vis.vertex_colors) == len(mesh.vertices)
+            ):
                 vc = _normalize_rgb(vis.vertex_colors)
                 if vc is not None:
                     return vc[mesh.faces].mean(axis=1)
             if hasattr(vis, "to_color"):
                 vc_obj = vis.to_color()
-                if getattr(vc_obj, "vertex_colors", None) is not None and len(vc_obj.vertex_colors) == len(mesh.vertices):
+                if getattr(vc_obj, "vertex_colors", None) is not None and len(vc_obj.vertex_colors) == len(
+                    mesh.vertices
+                ):
                     vc = _normalize_rgb(vc_obj.vertex_colors)
                     if vc is not None:
                         return vc[mesh.faces].mean(axis=1)

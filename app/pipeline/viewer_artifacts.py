@@ -150,7 +150,9 @@ def generate_dense_display_ply(
             # Compute initial voxel size from dominant 2D surface area so thin shells/roofs
             # do not collapse far below max_points, then refine if still too coarse.
             extent = np.maximum(np.ptp(xyz, axis=0), 1e-6)
-            face_areas = sorted([float(extent[0] * extent[1]), float(extent[0] * extent[2]), float(extent[1] * extent[2])], reverse=True)
+            face_areas = sorted(
+                [float(extent[0] * extent[1]), float(extent[0] * extent[2]), float(extent[1] * extent[2])], reverse=True
+            )
             surface_area = max(face_areas[0], 1e-6)
             voxel_size = max(float((surface_area / max(max_points, 1)) ** 0.5) * 0.65, 1e-6)
 

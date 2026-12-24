@@ -235,8 +235,10 @@ class ExportManager:
             minimum = np.quantile(absolute, 0.005, axis=0)
             maximum = np.quantile(absolute, 0.995, axis=0)
             in_bounds = (
-                (absolute[:, 0] >= minimum[0]) & (absolute[:, 0] <= maximum[0]) &
-                (absolute[:, 1] >= minimum[1]) & (absolute[:, 1] <= maximum[1])
+                (absolute[:, 0] >= minimum[0])
+                & (absolute[:, 0] <= maximum[0])
+                & (absolute[:, 1] >= minimum[1])
+                & (absolute[:, 1] <= maximum[1])
             )
             absolute = absolute[in_bounds]
             colors = colors[in_bounds]

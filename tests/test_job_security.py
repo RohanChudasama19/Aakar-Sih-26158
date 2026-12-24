@@ -19,20 +19,18 @@ client = TestClient(app, raise_server_exceptions=False)
     "jid",
     [
         "../../../etc/passwd",
-        "a" * 65,               # exceeds 64-char bound
-        "id;rm -rf /",          # shell injection chars
+        "a" * 65,  # exceeds 64-char bound
+        "id;rm -rf /",  # shell injection chars
         "../../secret",
         "job with spaces",
         # null byte (\x00) is rejected by httpx at URL parse time — correct
-        "job/slash",            # path separator
+        "job/slash",  # path separator
     ],
 )
 def test_malformed_jid_rejected(jid):
     """Malformed job IDs must not return 200."""
     r = client.get(f"/api/jobs/{jid}")
-    assert r.status_code in (400, 404, 405, 422), (
-        f"Expected 4xx for jid={jid!r}, got {r.status_code}"
-    )
+    assert r.status_code in (400, 404, 405, 422), f"Expected 4xx for jid={jid!r}, got {r.status_code}"
 
 
 # ── Valid format, not in DB ────────────────────────────────────────────────────
@@ -71,6 +69,4 @@ def test_artifact_path_traversal_rejected(filename):
     """Path traversal in artifact filename must not succeed."""
     r = client.get(f"/api/jobs/some-job-id/files/{filename}")
     # Expect 404 (job not found) or 400/422 (validation), never 200
-    assert r.status_code in (400, 404, 422), (
-        f"Expected 4xx for filename={filename!r}, got {r.status_code}"
-    )
+    assert r.status_code in (400, 404, 422), f"Expected 4xx for filename={filename!r}, got {r.status_code}"

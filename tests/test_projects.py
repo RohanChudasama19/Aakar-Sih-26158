@@ -4,6 +4,7 @@ from app.main import app
 
 client = TestClient(app, raise_server_exceptions=False)
 
+
 def test_project_crud():
     # 1. Create
     res = client.post("/api/projects", json={"name": "Test Proj", "location": "Test Loc"})
@@ -47,6 +48,7 @@ def test_project_crud():
     res = client.get("/api/projects")
     pids = [p["id"] for p in res.json()]
     assert pid in pids
+
 
 def test_project_missions():
     res = client.get("/api/projects/default-legacy-project/missions")

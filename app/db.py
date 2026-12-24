@@ -14,6 +14,7 @@ engine = create_engine(
 )
 
 if DATABASE_URL.startswith("sqlite"):
+
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
@@ -21,10 +22,14 @@ if DATABASE_URL.startswith("sqlite"):
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
+
+
 Session = sessionmaker(engine, expire_on_commit=False)
+
 
 class Base(DeclarativeBase):
     pass
+
 
 class Project(Base):
     __tablename__ = "projects"
@@ -35,6 +40,7 @@ class Project(Base):
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)
     archived_at: Mapped[float] = mapped_column(Float, nullable=True)
+
 
 class Job(Base):
     __tablename__ = "jobs"
@@ -52,6 +58,7 @@ class Job(Base):
     readiness_status: Mapped[str] = mapped_column(String(24), default="pending")
     readiness_score: Mapped[float] = mapped_column(Float, default=0.0)
     readiness_report_path: Mapped[str] = mapped_column(String(255), default="")
+
 
 def init_db() -> None:
     # Safely migrate SQLite schema
@@ -79,6 +86,7 @@ def init_db() -> None:
         # Assign unassociated jobs
         s.execute(text("UPDATE jobs SET project_id = 'default-legacy-project' WHERE project_id IS NULL"))
 
+
 def update(job_id: str, **values: Any) -> None:
     with Session.begin() as s:
         j = s.get(Job, job_id)
@@ -87,6 +95,7 @@ def update(job_id: str, **values: Any) -> None:
         for k, v in values.items():
             setattr(j, k, v)
         j.updated = time.time()
+
 
 def serialize(j: Job) -> Dict[str, Any]:
     return {
@@ -108,6 +117,7 @@ def serialize(j: Job) -> Dict[str, Any]:
             "readiness_report_path",
         )
     }
+
 
 def serialize_project(p: Project) -> Dict[str, Any]:
     return {
