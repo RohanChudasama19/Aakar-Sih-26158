@@ -259,7 +259,13 @@ def generate_confidence_mesh_ply(
             # If area computation fails, just leave all UNOBSERVED
             pass
 
-    conf_mesh = mesh.copy()
+    # Build a clean geometry-only mesh without UV attributes so trimesh never writes
+    # `property double s/t`, which crashes WebGL via Float64Array in Three.js PLYLoader.
+    conf_mesh = trimesh.Trimesh(
+        vertices=np.asarray(mesh.vertices, dtype=np.float32),
+        faces=np.asarray(mesh.faces, dtype=np.int32),
+        process=False,
+    )
     conf_mesh.visual = trimesh.visual.ColorVisuals(mesh=conf_mesh, face_colors=face_colors)
     conf_mesh.export(conf_path)
 

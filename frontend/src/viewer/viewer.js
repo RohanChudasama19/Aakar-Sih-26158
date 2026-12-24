@@ -258,6 +258,15 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     const buf = await fetchBuf(url);
     const loader = new PLYLoader();
     const geometry = loader.parse(buf);
+    // WebGL does not support Float64Array attributes (e.g. PLY `property double s/t`)
+    for (const [attrName, attr] of Object.entries(geometry.attributes)) {
+      if (attr?.array instanceof Float64Array) {
+        geometry.setAttribute(
+          attrName,
+          new THREE.BufferAttribute(new Float32Array(attr.array), attr.itemSize, attr.normalized)
+        );
+      }
+    }
     geometry.computeBoundingBox();
     
     // Check if geometry has normals; compute if missing and we are rendering a mesh

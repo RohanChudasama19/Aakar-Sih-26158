@@ -242,3 +242,25 @@ def test_dense_display_preserves_density_on_tall_thin_shell(tmp_path):
     result = generate_dense_display_ply(pts, cols, tmp_path, max_points=4000)
     assert result["available"] is True
     assert 1800 <= result["display_point_count"] <= 4000
+
+
+def test_confidence_mesh_strips_double_uv_attributes(tmp_path):
+    """Confidence PLY must omit float64 UV properties (s/t) that crash WebGL via PLYLoader."""
+    mesh = _make_simple_mesh()
+    uv = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], dtype=np.float64)
+    mesh.visual = trimesh.visual.TextureVisuals(uv=uv)
+
+    result = generate_confidence_mesh_ply(mesh, tmp_path)
+    assert result["available"] is True
+
+    ply_path = tmp_path / "mesh" / "confidence_mesh.ply"
+    with open(ply_path, "rb") as f:
+        header = b""
+        while True:
+            line = f.readline()
+            header += line
+            if line.strip() == b"end_header" or not line:
+                break
+    assert b"property double" not in header
+    assert b"property float x" in header
+    assert b"property uchar red" in header
