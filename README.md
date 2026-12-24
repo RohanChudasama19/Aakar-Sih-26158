@@ -128,7 +128,7 @@ Check out the full list of team members and their roles in the [CONTRIBUTORS.md]
 
 To instantly test the pipeline without a drone:
 1. In the Web UI Dashboard, click **"Use bundled sample files"**.
-2. A synthetic 6-second flight will be staged.
+2. A synthetic 6 minute flight will be staged.
 3. Select the **'CPU'** engine profile and click Start for a rapid end-to-end smoke test!
 
 ---
