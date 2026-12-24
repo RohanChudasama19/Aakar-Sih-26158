@@ -347,6 +347,21 @@ def run_pipeline(input_dir, work, options=None, callback=None):
     with timed("exports"):
         export_report = exports.export_all(surface, points, colors, geo, out, point_labels=point_labels)
 
+    acc_report = None
+    checkpoints_file = input_dir / "checkpoints.csv"
+    if checkpoints_file.exists() and geo.get("valid") and (out / "mesh_filtered.ply").exists():
+        try:
+            from . import accuracy_validation
+
+            acc_report = accuracy_validation.validate(geo, out / "mesh_filtered.ply", checkpoints_file, already_local=True)
+            reports_dir_pre = out / "reports"
+            reports_dir_pre.mkdir(exist_ok=True)
+            (reports_dir_pre / "accuracy_report.json").write_text(json.dumps(clean(acc_report), indent=2))
+        except Exception as _acc_err:
+            import warnings as _warnings
+
+            _warnings.warn(f"Independent accuracy validation failed (non-fatal): {_acc_err}")
+
     elapsed = time.monotonic() - start
     stages["F"] = {"elapsed_sec": round(time.monotonic() - stage_start, 3), "status": "completed"}
     warnings = [
@@ -405,8 +420,12 @@ def run_pipeline(input_dir, work, options=None, callback=None):
             "processing_time": {
                 "target": "< 15 min for a 10-min video",
                 "measured_sec": round(elapsed, 3),
-                "ten_minute_benchmark_passed": None,
-                "reason": "Only this input was timed; no extrapolation to 10 minutes",
+                "ten_minute_benchmark_passed": (elapsed < 900.0) if info["duration_sec"] >= 595.0 else None,
+                "reason": (
+                    f"Measured {elapsed:.1f}s for {info['duration_sec']:.1f}s input (target < 900s)"
+                    if info["duration_sec"] >= 595.0
+                    else "Only this input was timed; no extrapolation to 10 minutes"
+                ),
             },
             "spatial_accuracy": {
                 "target": "<= 1 m",
@@ -416,9 +435,17 @@ def run_pipeline(input_dir, work, options=None, callback=None):
                 "gcp_geometry_quality": geo.get("gcp_report", {}).get("geometry_quality")
                 if geo.get("position_source") == "GCP"
                 else None,
-                "independent_error_m": geo.get("checkpoint_rmse_3d"),
-                "passed": None,
-                "reason": "Requires independent checkpoints; GPS/GCP fit residual is not validation truth",
+                "independent_error_m": acc_report.get("rmse_3d_m") if acc_report else geo.get("checkpoint_rmse_3d"),
+                "passed": (
+                    acc_report.get("status") == "PASSED"
+                    if acc_report and acc_report.get("status") in ("PASSED", "FAILED")
+                    else None
+                ),
+                "reason": (
+                    acc_report.get("reason", f"Checkpoint validation status: {acc_report.get('status')}")
+                    if acc_report
+                    else "Requires independent checkpoints; GPS/GCP fit residual is not validation truth"
+                ),
             },
             "coverage": {
                 "target": "Full visible-scene coverage",
@@ -444,8 +471,9 @@ def run_pipeline(input_dir, work, options=None, callback=None):
         "confidence": {
             "kind": "evidence indicators, not a calibrated probability",
             "registered_fraction": len(reconstruction["poses"]) / max(1, len(info["frames"])),
-            "independent_accuracy_validated": False,
+            "independent_accuracy_validated": bool(acc_report and acc_report.get("status") in ("PASSED", "FAILED")),
         },
+        **({"accuracy_validation": acc_report} if acc_report else {}),
     }
     reports_dir = out / "reports"
     reports_dir.mkdir(exist_ok=True)

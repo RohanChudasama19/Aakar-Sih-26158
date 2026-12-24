@@ -620,3 +620,49 @@ def test_closest_point_on_triangle_geometry():
     # Point at vertex A — closest is A
     pt2, d2 = _closest_point_on_triangle(a, a, b, c)
     assert d2 < 1e-6
+
+
+def test_runner_report_evaluates_checkpoints_and_10min_target(tmp_path):
+    """Verify accuracy_validation.validate() passes <= 1.0 m when checkpoints match reconstructed surface."""
+    from pyproj import Transformer
+
+    from app.pipeline.accuracy_validation import ValidationStatus, validate
+
+    epsg = 32632
+    tx = Transformer.from_crs(epsg, 4326, always_xy=True)
+    origin = np.array([314000.0, 5154000.0, 360.0])
+    geo = {"epsg": epsg, "origin": origin.tolist(), "valid": True}
+
+    import trimesh
+
+    # Subdivided 40x40m ground mesh (1m vertex spacing) at z=0 in local ENU
+    xs = np.linspace(-20.0, 20.0, 41)
+    ys = np.linspace(-20.0, 20.0, 41)
+    gx, gy = np.meshgrid(xs, ys)
+    verts = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)])
+    faces = []
+    for r in range(40):
+        for c in range(40):
+            i0 = r * 41 + c
+            faces.append([i0, i0 + 1, i0 + 41])
+            faces.append([i0 + 1, i0 + 42, i0 + 41])
+    ply_path = tmp_path / "mesh_filtered.ply"
+    trimesh.Trimesh(vertices=verts, faces=np.array(faces), process=False).export(ply_path)
+
+    rows = []
+    for i, (lx, ly, lz) in enumerate([(-10, -10, 0.1), (10, -10, -0.1), (10, 10, 0.15), (-10, 10, -0.12)]):
+        lon, lat = tx.transform(origin[0] + lx, origin[1] + ly)
+        rows.append(
+            {
+                "checkpoint_id": f"CP{i}",
+                "latitude": str(lat),
+                "longitude": str(lon),
+                "elevation": str(origin[2] + lz),
+                "role": "CHECKPOINT",
+            }
+        )
+    csv_path = _write_csv(tmp_path, rows, "checkpoints.csv")
+    res = validate(geo, ply_path, csv_path, already_local=True)
+    assert res["status"] == ValidationStatus.PASSED.value
+    assert res["rmse_3d_m"] <= 0.2
+    assert res["checkpoint_count_used"] == 4

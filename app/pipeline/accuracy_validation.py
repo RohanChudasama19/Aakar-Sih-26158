@@ -455,6 +455,7 @@ def find_correspondence(
     ply_path: "Path | None",
     geo: dict,
     search_radius_m: float = DEFAULT_CHECKPOINT_SEARCH_RADIUS_M,
+    already_local: bool = False,
 ) -> dict:
     """Find the reconstructed surface point corresponding to a checkpoint.
 
@@ -468,9 +469,9 @@ def find_correspondence(
     as equivalent to manually surveyed feature correspondence in all situations.
     """
     cp_local = np.array([cp["local_x"], cp["local_y"], cp["local_z"]])
-    s = float(geo["scale"])
-    R = np.array(geo["rotation"])
-    t = np.array(geo["translation"])
+    s = float(geo.get("scale", 1.0))
+    R = np.array(geo.get("rotation", np.eye(3)))
+    t = np.array(geo.get("translation", np.zeros(3)))
 
     # METHOD A
     if cp.get("has_explicit_correspondence") and cp.get("recon_x") is not None:
@@ -510,7 +511,7 @@ def find_correspondence(
             "match_z": None,
         }
 
-    verts_local = (s * verts_sfm) @ R.T + t
+    verts_local = verts_sfm if already_local else (s * verts_sfm) @ R.T + t
 
     try:
         from scipy.spatial import KDTree
@@ -721,6 +722,7 @@ def validate(
     checkpoint_csv_path: "Path | str",
     search_radius_m: float = DEFAULT_CHECKPOINT_SEARCH_RADIUS_M,
     recon_vertical_datum: VerticalDatum = VerticalDatum.UNKNOWN,
+    already_local: bool = False,
 ) -> dict[str, Any]:
     """Run independent spatial accuracy validation.
 
@@ -794,7 +796,7 @@ def validate(
                 }
             )
         else:
-            matched.append(find_correspondence(cp, ply_path_obj, geo, search_radius_m))
+            matched.append(find_correspondence(cp, ply_path_obj, geo, search_radius_m, already_local=already_local))
 
     residuals = compute_residuals(
         [
