@@ -347,6 +347,15 @@ def run_pipeline(input_dir, work, options=None, callback=None):
     with timed("exports"):
         export_report = exports.export_all(surface, points, colors, geo, out, point_labels=point_labels)
 
+    try:
+        from .heatmap_engine import generate_mission_heatmaps
+
+        generate_mission_heatmaps(work.parent.name, str(work.parent.parent))
+    except Exception as _hm_err:
+        import warnings as _warnings
+
+        _warnings.warn(f"Heatmap generation failed (non-fatal): {_hm_err}")
+
     acc_report = None
     checkpoints_file = input_dir / "checkpoints.csv"
     if checkpoints_file.exists() and geo.get("valid") and (out / "mesh_filtered.ply").exists():

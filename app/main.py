@@ -6,6 +6,7 @@ import platform
 import re as _re
 import secrets
 import shutil
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -1236,12 +1237,44 @@ VALID_SPA_ROUTES = {
 }
 
 
+_HEATMAP_METRICS = {
+    "SURFACE_SUPPORT",
+    "POINT_DENSITY",
+    "RECONSTRUCTION_RISK",
+    "POTENTIAL_CAMERA_VISIBILITY",
+    "GEOMETRIC_ERROR",
+}
+_HEATMAP_LOCK_GUARD = threading.Lock()
+_HEATMAP_JOB_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _ensure_heatmaps(jid: str, metric: str) -> None:
+    if metric not in _HEATMAP_METRICS:
+        return
+    base_dir = DATA / jid / "work" / "outputs" / "heatmaps"
+    if (base_dir / f"{metric}.json").exists():
+        return
+    with _HEATMAP_LOCK_GUARD:
+        lock = _HEATMAP_JOB_LOCKS.setdefault(jid, threading.Lock())
+    with lock:
+        if (base_dir / f"{metric}.json").exists():
+            return
+        try:
+            from .pipeline.heatmap_engine import generate_mission_heatmaps
+
+            generate_mission_heatmaps(jid, str(DATA))
+        except Exception as exc:
+            logger.warning("heatmap_generation_failed", job_id=jid, error=str(exc))
+
+
 @app.get("/api/jobs/{jid}/heatmaps/{metric}")
 def get_heatmap_artifact(jid: str, metric: str):
     get_job(jid)  # Validate job format/exists
     # Prevent traversal
     if ".." in metric or "/" in metric or "\\\\" in metric:
         raise HTTPException(400, "Invalid metric name")
+
+    _ensure_heatmaps(jid, metric)
 
     base_dir = DATA / jid / "work" / "outputs" / "heatmaps"
     json_path = base_dir / f"{metric}.json"
@@ -1264,6 +1297,8 @@ def get_heatmap_metadata(jid: str, metric: str):
     get_job(jid)
     if ".." in metric or "/" in metric or "\\\\" in metric:
         raise HTTPException(400, "Invalid metric name")
+
+    _ensure_heatmaps(jid, metric)
 
     json_path = DATA / jid / "work" / "outputs" / "heatmaps" / f"{metric}.json"
     if not json_path.exists():
