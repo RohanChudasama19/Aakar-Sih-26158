@@ -27,7 +27,7 @@ I can Orbit, Walk, or Fly through the scene."
 
 ## 6:00 - 7:00: Colorado (Degraded Case)
 [Open 95f51b12-b771-47bf-9201-c3700f9475a7]
-"AAKAR doesn't just display perfect datasets. Here is the Colorado degraded case. Notice how the heatmaps perfectly align with the shattered topology, proving our rendering isn't faked or baked into the texture—it maps dynamically to any 3D structure."
+"AAKAR doesn't just display perfect datasets. Here is the Colorado degraded case. Notice how the heatmaps perfectly align with the shattered topology, proving our rendering isn't faked or baked into the textureâ€”it maps dynamically to any 3D structure."
 
 ## 7:00 - 8:00: Conclusion
-"AAKAR guarantees offline continuity, deterministic metric mapping, and rigorous scientific transparency. Thank you."
+"AAKAR guarantees offline continuity, deterministic metric mapping, and rigorous scientific transparency. Thank you."
