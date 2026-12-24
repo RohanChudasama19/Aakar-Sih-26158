@@ -353,7 +353,9 @@ def run_pipeline(input_dir, work, options=None, callback=None):
         try:
             from . import accuracy_validation
 
-            acc_report = accuracy_validation.validate(geo, out / "mesh_filtered.ply", checkpoints_file, already_local=True)
+            acc_report = accuracy_validation.validate(
+                geo, out / "mesh_filtered.ply", checkpoints_file, already_local=True
+            )
             reports_dir_pre = out / "reports"
             reports_dir_pre.mkdir(exist_ok=True)
             (reports_dir_pre / "accuracy_report.json").write_text(json.dumps(clean(acc_report), indent=2))
