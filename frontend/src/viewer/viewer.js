@@ -24,6 +24,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CameraController } from './CameraController.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { computeMeasurement, formatMeasureSummary, formatSegmentBadge } from '../utils/measurements.js';
 
 // ── Semantic class palette (mirrors semantic.py SEMANTIC_PALETTE) ──
 const SEMANTIC_PALETTE = {
@@ -143,6 +144,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
           const rect = renderer.domElement.getBoundingClientRect();
           mouse.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
           ray.setFromCamera(mouse, camera);
+          const targets = currentRepObject ? [currentRepObject] : [];
           const hit = ray.intersectObjects(targets, true)[0];
           if (hit && hit.face && hit.object && hit.object.geometry && hit.object.geometry.attributes.position) {
               const pos = hit.object.geometry.attributes.position;
@@ -164,13 +166,21 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   });
 
   renderer.domElement.addEventListener('pointerup', e => {
-    if (measureMode === 'orbit' || !_measureStart || Math.hypot(e.clientX - _measureStart[0], e.clientY - _measureStart[1]) > 5 || e.button !== 0) return;
+    if (!_measureStart || Math.hypot(e.clientX - _measureStart[0], e.clientY - _measureStart[1]) > 5 || e.button !== 0) return;
     const rect = renderer.domElement.getBoundingClientRect();
     mouse.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1);
     ray.setFromCamera(mouse, camera);
+    ray.params.Points.threshold = Math.max(0.05, cameraSize * 0.015);
     const targets = currentRepObject ? [currentRepObject] : [];
     const hit = ray.intersectObjects(targets, true)[0];
     if (!hit) return;
+    if (options.onCanvasClick) {
+      options.onCanvasClick(hit);
+    }
+    if (measureMode === 'orbit' || measureMode === 'surface_area') return;
+    if ((measureMode === 'angle') && measurePoints.length >= 3) {
+      measurePoints = [];
+    }
     measurePoints.push(hit.point.clone());
     _drawMeasure();
   });
@@ -486,25 +496,73 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   }
 
   // ── Measurement helpers ──
+  function _makeTextSprite(text, bgColor = 'rgba(10, 23, 28, 0.9)', textColor = '#c6ff8e') {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const fontSize = 26;
+    ctx.font = `600 ${fontSize}px Inter, Segoe UI, sans-serif`;
+    const padX = 16;
+    const padY = 10;
+    const textWidth = Math.ceil(ctx.measureText(text).width);
+    canvas.width = Math.max(64, textWidth + padX * 2);
+    canvas.height = fontSize + padY * 2;
+    ctx.font = `600 ${fontSize}px Inter, Segoe UI, sans-serif`;
+    ctx.fillStyle = bgColor;
+    ctx.strokeStyle = textColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(2, 2, canvas.width - 4, canvas.height - 4, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = textColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    const baseHeight = Math.max(0.35, cameraSize * 0.032);
+    sprite.scale.set(baseHeight * (canvas.width / canvas.height), baseHeight, 1);
+    sprite.renderOrder = 15;
+    return sprite;
+  }
+
   function _clearMeasure() {
     for (const o of [...annotations.children]) {
       annotations.remove(o);
       o.geometry?.dispose();
+      o.material?.map?.dispose();
       o.material?.dispose();
     }
     measurePoints = [];
     measureFaces = [];
     measureMeshes = [];
-    if (measureMode !== 'orbit') onMeasureUpdate(measureMode === 'surface_area' ? measureFaces : measurePoints, measureMode);
+    if (measureMode !== 'orbit') {
+      const result = computeMeasurement([], measureMode, metric);
+      measureLabel.textContent = formatMeasureSummary(result);
+      onMeasureUpdate([], measureMode, result);
+    } else {
+      onMeasureUpdate([], 'orbit', null);
+    }
   }
 
   function _drawMeasure() {
     for (const o of measureMeshes) {
       annotations.remove(o);
       o.geometry?.dispose();
+      o.material?.map?.dispose();
       o.material?.dispose();
     }
     measureMeshes = [];
+
+    const result = computeMeasurement(
+      measureMode === 'surface_area' ? measureFaces : measurePoints,
+      measureMode,
+      metric
+    );
+    measureLabel.textContent = formatMeasureSummary(result);
 
     // Draw markers
     if (measureMode === 'surface_area') {
@@ -542,17 +600,24 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
             annotations.add(edges);
             measureMeshes.push(edges);
         }
-        onMeasureUpdate(measureFaces, measureMode);
+        onMeasureUpdate(measureFaces, measureMode, result);
     } else {
+        const markerRadius = Math.max(0.06, cameraSize / 260);
+        const labelLift = Math.max(0.45, cameraSize * 0.036);
         for (let i = 0; i < measurePoints.length; i++) {
             const marker = new THREE.Mesh(
-              new THREE.SphereGeometry(cameraSize / 280, 12, 8),
+              new THREE.SphereGeometry(markerRadius, 12, 8),
               new THREE.MeshBasicMaterial({ color: 0xc6ff8e, depthTest: false })
             );
             marker.position.copy(measurePoints[i]);
             marker.renderOrder = 11;
             annotations.add(marker);
             measureMeshes.push(marker);
+
+            const ptLabel = _makeTextSprite(`P${i + 1}`, 'rgba(10, 23, 28, 0.88)', '#ffffff');
+            ptLabel.position.copy(measurePoints[i]).add(new THREE.Vector3(0, 0, labelLift));
+            annotations.add(ptLabel);
+            measureMeshes.push(ptLabel);
         }
 
         if (measurePoints.length > 1) {
@@ -565,6 +630,12 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
                 line.renderOrder = 10;
                 annotations.add(line);
                 measureMeshes.push(line);
+
+                const centroid = measurePoints.reduce((acc, p) => acc.add(p), new THREE.Vector3()).divideScalar(measurePoints.length);
+                const areaSprite = _makeTextSprite(`${result.area.toFixed(2)} ${result.areaUnit}`, 'rgba(10, 23, 28, 0.92)', '#ffd166');
+                areaSprite.position.copy(centroid).add(new THREE.Vector3(0, 0, labelLift));
+                annotations.add(areaSprite);
+                measureMeshes.push(areaSprite);
             } else {
                 const line = new THREE.Line(
                   new THREE.BufferGeometry().setFromPoints(measurePoints),
@@ -573,9 +644,26 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
                 line.renderOrder = 10;
                 annotations.add(line);
                 measureMeshes.push(line);
+
+                for (let i = 0; i < result.segments.length; i++) {
+                  const mid = new THREE.Vector3().addVectors(measurePoints[i], measurePoints[i + 1]).multiplyScalar(0.5);
+                  const badgeText = formatSegmentBadge(result.segments[i], measureMode, result.unit);
+                  const segSprite = _makeTextSprite(badgeText, 'rgba(10, 23, 28, 0.92)', '#c6ff8e');
+                  segSprite.position.copy(mid).add(new THREE.Vector3(0, 0, labelLift * 0.9));
+                  annotations.add(segSprite);
+                  measureMeshes.push(segSprite);
+                }
+
+                if (result.vertexAngleDeg !== null && measurePoints.length >= 3) {
+                  const vIdx = measurePoints.length - 2;
+                  const angSprite = _makeTextSprite(`∠ ${result.vertexAngleDeg.toFixed(1)}°`, 'rgba(20, 42, 48, 0.95)', '#4da3ff');
+                  angSprite.position.copy(measurePoints[vIdx]).add(new THREE.Vector3(0, 0, labelLift * 2.0));
+                  annotations.add(angSprite);
+                  measureMeshes.push(angSprite);
+                }
             }
         }
-        onMeasureUpdate(measurePoints, measureMode);
+        onMeasureUpdate(measurePoints, measureMode, result);
     }
   }
 
@@ -645,22 +733,24 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   }
 
   function setMode(v) {
-    if (['ORBIT','FOCUS','WALK','FLY'].includes(v.toUpperCase())) { camController.setMode(v.toUpperCase()); measureMode = 'orbit'; _clearMeasure(); return; }
+    if (['ORBIT','FOCUS','WALK','FLY'].includes(v.toUpperCase())) {
+      camController.setMode(v.toUpperCase());
+      measureMode = 'orbit';
+      _clearMeasure();
+      measureLabel.textContent = 'Drag to explore';
+      return;
+    }
     camController.setMode('ORBIT');
     measureMode = v;
     _clearMeasure();
-    measureLabel.textContent =
-      v === 'orbit' ? 'Drag to explore' :
-      v === 'area'  ? 'Select polygon corners in order on one plane' :
-      'Select points to measure a path';
   }
 
   // HEATMAP INTEGRATION
-      function applyHeatmapColors(colorsBuffer) { console.log("INSIDE applyHeatmapColors! currentRepObject is:", !!currentRepObject);
+  function applyHeatmapColors(colorsBuffer) {
     if (!currentRepObject) return;
     let globalVertexOffset = 0;
     currentRepObject.traverse(o => {
-      if (o.isMesh && o.geometry) { window.__viewer_debug_obj = o;
+      if (o.isMesh && o.geometry) {
         if (!o.geometry.isNonIndexed && o.geometry.index) {
           o.geometry = o.geometry.toNonIndexed();
         }
@@ -715,12 +805,19 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
           };
           
           o.material.customProgramCacheKey = function() {
-              return 'heatmap_patched_v2';
+              return o.material.defines?.USE_HEATMAP !== undefined ? 'heatmap_patched_on_v3' : 'heatmap_patched_off_v3';
           };
-          o.material.defines = o.material.defines || {};
-          o.material.defines.USE_HEATMAP = "";
-          
           o.material.isHeatmapPatched = true;
+        }
+
+        o.material.defines = o.material.defines || {};
+        const hadDefine = o.material.defines.USE_HEATMAP !== undefined;
+        if (colorsBuffer && !hadDefine) {
+          o.material.defines.USE_HEATMAP = "";
+          o.material.needsUpdate = true;
+        } else if (!colorsBuffer && hadDefine) {
+          delete o.material.defines.USE_HEATMAP;
+          if (o.material.userData.heatmapOpacity) o.material.userData.heatmapOpacity.value = 0.0;
           o.material.needsUpdate = true;
         }
       }

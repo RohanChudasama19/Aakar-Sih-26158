@@ -6,6 +6,8 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate 
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
   const labelRef = useRef(null);
+  const onMeasureUpdateRef = useRef(onMeasureUpdate);
+  onMeasureUpdateRef.current = onMeasureUpdate;
 
   const [clickedFaceIndex, setClickedFaceIndex] = useState(null);
   const [viewerState, setViewerState] = useState(null);
@@ -21,7 +23,11 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate 
 
       try {
         const viewer = await createViewer(containerRef.current, mission.id, representations, metric, {
-          onMeasureUpdate: onMeasureUpdate,
+          onMeasureUpdate: (points, mode, result) => {
+            if (onMeasureUpdateRef.current) {
+              onMeasureUpdateRef.current(points, mode, result);
+            }
+          },
           measureLabel: labelRef.current,
           onCanvasClick: (hit) => {
             if (hit && hit.faceIndex !== undefined) {
@@ -37,6 +43,7 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate 
           window.setWireframe = (s) => viewer.wireframe(s);
           window.resetView = () => viewer.resetView();
           window.viewerZoom = (dir) => viewer.zoom(dir);
+          window.clearViewerMeasure = () => viewer.clear();
           viewer.loadMode(activeLayer);
           viewer.setMode(activeTool);
         }
@@ -52,6 +59,7 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate 
       delete window.setWireframe;
       delete window.resetView;
       delete window.viewerZoom;
+      delete window.clearViewerMeasure;
       delete window.setViewerJoystick;
       delete window.setViewerSpeed;
       if (viewerRef.current) {

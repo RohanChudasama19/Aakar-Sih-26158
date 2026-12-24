@@ -53,11 +53,11 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
       if (activeMetric === 'ORIGINAL') {
         viewer.applyHeatmapColors(null); // Clear heatmap
         setMetadata(null);
+        setInspectData(null);
         return;
       }
 
       setLoading(true);
-      console.log("loadHeatmap running for metric:", activeMetric);
       try {
         let meta = allMetadata[activeMetric];
         if (!meta) {
@@ -74,6 +74,7 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
           setLoading(false);
           return;
         }
+        setAllMetadata(prev => ({ ...prev, [activeMetric]: meta }));
 
         let values = cache[activeMetric];
         if (!values) {
@@ -220,8 +221,8 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
               </div>
               
               <div style={{ marginTop: 12, borderTop: '1px solid #444', paddingTop: 8 }}>
-                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}`} download style={{ color: '#4CAF50', marginRight: 12, textDecoration: 'none' }}>? Data</a>
-                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}/metadata`} download style={{ color: '#4CAF50', textDecoration: 'none' }}>? Metadata</a>
+                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}`} download style={{ color: '#4CAF50', marginRight: 12, textDecoration: 'none' }}>↓ Data</a>
+                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}/metadata`} download style={{ color: '#4CAF50', textDecoration: 'none' }}>↓ Metadata</a>
               </div>
             </>
           )}
