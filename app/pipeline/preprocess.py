@@ -165,8 +165,7 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
             if idx_end > idx_start:
                 best_idx = max(
                     range(idx_start, min(idx_end, len(candidates) - 1)),
-                    key=lambda ci: candidates[ci]["sharpness"]
-                    * min(1.0, max(0.1, candidates[ci]["motion_px"]) / 20.0),
+                    key=lambda ci: candidates[ci]["sharpness"] * min(1.0, max(0.1, candidates[ci]["motion_px"]) / 20.0),
                 )
                 selected_indices.add(best_idx)
 
