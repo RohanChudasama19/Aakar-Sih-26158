@@ -184,7 +184,12 @@ class ColmapPatchMatchBackend(DenseBackend):
                 eff_num_iterations = (
                     max(int(profile["num_iterations"]), 4) if is_dense_flight else int(profile["num_iterations"])
                 )
-                eff_num_views = max(int(profile.get("num_matching_views", 8)), 8)
+                eff_num_views = (
+                    max(int(profile.get("num_matching_views", 8)), 8)
+                    if is_dense_flight
+                    else max(int(profile.get("num_matching_views", 6)), 6)
+                )
+                cache_gb = str(int(options.get("colmap_cache_gb", 6)))
                 min_tri_angle = "2.5" if is_dense_flight else "2.5"
 
                 # ==========================================
@@ -224,6 +229,8 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "0.03",
                     "--PatchMatchStereo.filter_min_triangulation_angle",
                     min_tri_angle,
+                    "--PatchMatchStereo.cache_size",
+                    cache_gb,
                 ]
                 r_pm_photo = subprocess.run(cmd_pm_photo, check=True, capture_output=True, text=True, env=env)
                 with open(dense_dir / "pm_photo_log.txt", "w") as f:
@@ -362,6 +369,8 @@ class ColmapPatchMatchBackend(DenseBackend):
                         min_tri_angle,
                         "--PatchMatchStereo.filter_geom_consistency_max_cost",
                         "2.0",
+                        "--PatchMatchStereo.cache_size",
+                        cache_gb,
                     ]
                     r_pm_geom = subprocess.run(cmd_pm_geom, check=True, capture_output=True, text=True, env=env)
                     with open(dense_dir / "pm_geom_log.txt", "w") as f:
@@ -379,9 +388,9 @@ class ColmapPatchMatchBackend(DenseBackend):
                 # 3. Stereo Fusion
                 progress(85, f"Running COLMAP stereo_fusion ({profile['name']} profile)")
                 used_min_pixels = (
-                    min(int(profile.get("min_num_pixels", 4)), 3)
-                    if is_dense_flight
-                    else int(profile.get("min_num_pixels", 4))
+                    2
+                    if (profile["name"] == "FAST_QUALITY" and not is_dense_flight)
+                    else min(int(profile.get("min_num_pixels", 3)), 3)
                 )
                 fused_ply = dense_dir / "fused.ply"
                 input_type = "geometric" if profile["geom_consistency"] else "photometric"
@@ -399,13 +408,15 @@ class ColmapPatchMatchBackend(DenseBackend):
                     "--StereoFusion.min_num_pixels",
                     str(used_min_pixels),
                     "--StereoFusion.max_reproj_error",
-                    "4.0",
+                    "3.5",
                     "--StereoFusion.max_depth_error",
-                    "0.06",
+                    "0.04",
                     "--StereoFusion.max_normal_error",
                     "20",
                     "--StereoFusion.check_num_images",
-                    "60",
+                    "50",
+                    "--StereoFusion.cache_size",
+                    cache_gb,
                 ]
                 t_f0 = time.monotonic()
                 r_fusion = subprocess.run(cmd_fusion, check=True, capture_output=True, text=True, env=env)

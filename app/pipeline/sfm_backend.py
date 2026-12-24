@@ -121,8 +121,6 @@ class COLMAPBackend(SfMBackend):
 
         start_time = time.monotonic()
 
-        profile = determine_profile(info)
-
         options = options or {}
         profile = determine_profile(info, None, options)
 
@@ -151,7 +149,7 @@ class COLMAPBackend(SfMBackend):
         ]
 
         total_frames = max(1, len(info.get("frames", [])))
-        if (profile.name == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY") and total_frames > 120:
+        if (profile.mapper_strategy == "GLOBAL_FAST" or options.get("profile") == "FAST_QUALITY") and total_frames > 120:
             extractor_cmd.extend(["--SiftExtraction.max_num_features", "4096"])
 
         mask_dir = work / "masks"
@@ -190,7 +188,11 @@ class COLMAPBackend(SfMBackend):
                     "--database_path",
                     db,
                     "--SequentialMatching.overlap",
-                    str(max(15, profile.matching_overlap)),
+                    str(
+                        profile.matching_overlap
+                        if options.get("profile") == "FAST_QUALITY"
+                        else max(15, profile.matching_overlap)
+                    ),
                     "--SequentialMatching.quadratic_overlap",
                     "1",
                     "--SequentialMatching.loop_detection",

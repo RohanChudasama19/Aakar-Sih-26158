@@ -567,7 +567,7 @@ def jobs():
         res = []
         for j in s.scalars(select(Job).order_by(Job.created.desc()).limit(100)):
             d = serialize(j)
-            if d["status"] == "completed":
+            if d["status"] in _COMPLETED_STATUSES:
                 try:
                     d["representations"] = get_job_representations(j.id, d)
                 except Exception:
@@ -640,7 +640,7 @@ def get_job(jid, include_reps=True):
             except Exception:
                 pass
 
-    if include_reps and data["status"] == "completed":
+    if include_reps and data["status"] in _COMPLETED_STATUSES:
         try:
             data["representations"] = get_job_representations(jid, data)
         except Exception:
@@ -715,7 +715,7 @@ def artifact(jid: str, filename: str):
     if not jid or not _JID_RE.match(jid):
         raise HTTPException(404, "Unknown job")
     data = get_job(jid, include_reps=False)
-    if data["status"] != "completed":
+    if data["status"] not in _COMPLETED_STATUSES:
         raise HTTPException(409, "Artifacts are available after the job finishes")
     out = (DATA / jid / "work" / "outputs").resolve()
     p = (out / filename).resolve()
@@ -738,7 +738,7 @@ def get_job_representations(jid: str, data: dict):
       3. Direct file existence checks
     No reconstruction is triggered.
     """
-    if data["status"] != "completed":
+    if data["status"] not in _COMPLETED_STATUSES:
         raise HTTPException(409, "Representations are available after the job finishes")
 
     out = (DATA / jid / "work" / "outputs").resolve()
@@ -898,7 +898,7 @@ def get_job_representations(jid: str, data: dict):
 def download(jid: str):
     data = get_job(jid)
     p = DATA / jid / "work" / "artifacts.zip"
-    if data["status"] != "completed" or not p.exists():
+    if data["status"] not in _COMPLETED_STATUSES or not p.exists():
         raise HTTPException(409, "Result bundle not ready")
     return FileResponse(p, filename=f"aakar-{jid[:8]}.zip")
 
@@ -1265,6 +1265,9 @@ def _ensure_heatmaps(jid: str, metric: str) -> None:
             generate_mission_heatmaps(jid, str(DATA))
         except Exception as exc:
             logger.warning("heatmap_generation_failed", job_id=jid, error=str(exc))
+
+
+_COMPLETED_STATUSES = {"completed", "completed_with_limitations", "degraded"}
 
 
 @app.get("/api/jobs/{jid}/heatmaps/{metric}")

@@ -13,16 +13,16 @@ FAST_QUALITY_V1: Dict[str, Any] = {
     "dense_settings": {
         "reference_target": 105,
         "max_image_size": 1600,
-        "patchmatch_max_image_size": 1024,
+        "patchmatch_max_image_size": 1280,
         "window_radius": 4,
         "window_step": 2,
         "num_iterations": 3,
         "num_matching_views": 6,
         "geom_consistency": True,
     },
-    "fusion_settings": {"min_num_pixels": 4},
+    "fusion_settings": {"min_num_pixels": 2},
     "mesh_settings": {"depth": 9, "scale": 1.05},
-    "texture_settings": {"atlas_size": 4096},
+    "texture_settings": {"atlas_size": 8192},
 }
 
 
