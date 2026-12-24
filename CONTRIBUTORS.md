@@ -29,4 +29,4 @@ We are incredibly proud of the collaborative effort that brought the AAKAR proje
   * **Focus:** Automated local workflow testing, ensured database schema migrations were robust, and validated video/telemetry ingestion logic to prevent production crashes.
 
 ---
-*Built with ❤️ for SIH 2026*
+SIH 2026 Team Aakar
