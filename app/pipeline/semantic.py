@@ -283,6 +283,34 @@ class ModelSemanticBackend(SemanticBackend):
             point_labels = np.full(n_points, CLASS_TO_ID["UNKNOWN"], dtype=np.uint8)
             point_confidences = np.zeros(n_points, dtype=np.float32)
 
+        refined_faces = 0
+        refined_points = 0
+        if options.get("geometric_refinement", True):
+            from .georef import transform as georef_transform
+
+            pts_local = (
+                georef_transform(np.asarray(points, dtype=np.float64), geo)
+                if len(points) > 0
+                else np.empty((0, 3), dtype=np.float64)
+            )
+            is_metric = geo.get("metric_state", "RELATIVE") != "RELATIVE"
+            up_basis = _compute_up_basis(pts_local, sfm, geo, is_metric)
+
+            if n_faces >= 100 and mesh is not None:
+                centroids = np.asarray(mesh.triangles_center, dtype=np.float64)
+                normals = np.asarray(mesh.face_normals, dtype=np.float64)
+                normals_up = np.abs(normals @ up_basis[2])
+                face_rgb = _extract_mesh_face_rgb(mesh, centroids, pts_local, colors)
+                labels, confidences, refined_faces = _refine_semantics_with_geometry(
+                    centroids, face_rgb, labels, confidences, up_basis, is_metric, normals_up=normals_up
+                )
+
+            if n_points >= 100 and len(pts_local) == n_points:
+                pt_rgb = _normalize_rgb(colors) if colors is not None and len(colors) == n_points else None
+                point_labels, point_confidences, refined_points = _refine_semantics_with_geometry(
+                    pts_local, pt_rgb, point_labels, point_confidences, up_basis, is_metric, normals_up=None
+                )
+
         return (
             labels,
             confidences,
@@ -296,8 +324,149 @@ class ModelSemanticBackend(SemanticBackend):
                 "device": self.ai.device,
                 "inference_ms_per_frame": float(np.mean(inference_times)) if inference_times else 0.0,
                 "processed_images": processed_images,
+                "geometrically_refined_faces": refined_faces,
+                "geometrically_refined_points": refined_points,
             },
         )
+
+
+def _normalize_rgb(arr):
+    rgb = np.asarray(arr, dtype=np.float32)
+    if rgb.ndim != 2 or rgb.shape[1] < 3 or len(rgb) == 0:
+        return None
+    rgb = rgb[:, :3]
+    if float(np.max(rgb)) <= 1.05:
+        rgb = rgb * 255.0
+    return np.clip(rgb, 0.0, 255.0)
+
+
+def _compute_up_basis(pts_local, sfm, geo, is_metric):
+    """Return a 3x3 orthonormal basis where row 2 points upward toward the flight plane."""
+    up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    if not is_metric and sfm and isinstance(sfm, dict) and sfm.get("poses") and len(pts_local) > 0:
+        try:
+            from .georef import transform as georef_transform
+
+            cam_centers = np.array([-p[:, :3].T @ p[:, 3] for p in sfm["poses"].values()], dtype=np.float64)
+            cam_local = georef_transform(cam_centers, geo)
+            cand = np.mean(cam_local, axis=0) - np.median(pts_local, axis=0)
+            norm = float(np.linalg.norm(cand))
+            if norm > 1e-6:
+                up = cand / norm
+        except Exception:
+            up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+
+    ref = np.array([1.0, 0.0, 0.0], dtype=np.float64) if abs(up[0]) < 0.9 else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    u = np.cross(ref, up)
+    u /= max(float(np.linalg.norm(u)), 1e-8)
+    v = np.cross(up, u)
+    return np.vstack([u, v, up])
+
+
+def _extract_mesh_face_rgb(mesh, centroids, pts_local, pt_colors):
+    """Extract per-face RGB values [0..255] from mesh visuals, falling back to nearest dense points."""
+    try:
+        vis = getattr(mesh, "visual", None)
+        if vis is not None:
+            kind = getattr(vis, "kind", None)
+            if kind == "face" and getattr(vis, "face_colors", None) is not None and len(vis.face_colors) == len(mesh.faces):
+                return _normalize_rgb(vis.face_colors)
+            if kind == "vertex" and getattr(vis, "vertex_colors", None) is not None and len(vis.vertex_colors) == len(mesh.vertices):
+                vc = _normalize_rgb(vis.vertex_colors)
+                if vc is not None:
+                    return vc[mesh.faces].mean(axis=1)
+            if hasattr(vis, "to_color"):
+                vc_obj = vis.to_color()
+                if getattr(vc_obj, "vertex_colors", None) is not None and len(vc_obj.vertex_colors) == len(mesh.vertices):
+                    vc = _normalize_rgb(vc_obj.vertex_colors)
+                    if vc is not None:
+                        return vc[mesh.faces].mean(axis=1)
+    except Exception:
+        pass
+
+    if pt_colors is not None and len(pts_local) > 0 and len(pt_colors) == len(pts_local):
+        from scipy.spatial import cKDTree
+
+        pt_rgb = _normalize_rgb(pt_colors)
+        if pt_rgb is not None:
+            _, idx = cKDTree(pts_local).query(centroids, k=1)
+            return pt_rgb[idx]
+    return None
+
+
+def _refine_semantics_with_geometry(coords, rgb, labels, confidences, up_basis, is_metric, normals_up=None):
+    """
+    Separate flat terrain/roads/vegetation from elevated buildings using a 2D morphological ground
+    envelope (height above ground) and surface normals, correcting UAVid building false positives.
+    """
+    from scipy.ndimage import distance_transform_edt, gaussian_filter, grey_opening
+
+    n = len(labels)
+    if n < 100 or len(coords) != n:
+        return labels, confidences, 0
+
+    proj = coords @ up_basis.T
+    xy = proj[:, :2]
+    z = proj[:, 2]
+
+    z_low, z_high = np.quantile(z, [0.05, 0.95])
+    v_span = float(z_high - z_low)
+    x0, y0 = xy.min(axis=0)
+    x1, y1 = xy.max(axis=0)
+    h_span = float(max(x1 - x0, y1 - y0, 1e-3))
+
+    if v_span < (1.5 if is_metric else 1e-3):
+        hag = z - float(z_low)
+    else:
+        cell = max(h_span / 80.0, 1.0 if is_metric else h_span / 80.0)
+        nx = int(np.ceil((x1 - x0) / cell)) + 1
+        ny = int(np.ceil((y1 - y0) / cell)) + 1
+        gx = np.clip(((xy[:, 0] - x0) / cell).astype(int), 0, nx - 1)
+        gy = np.clip(((xy[:, 1] - y0) / cell).astype(int), 0, ny - 1)
+        grid = np.full((ny, nx), np.inf, dtype=np.float64)
+        np.minimum.at(grid, (gy, gx), z)
+        valid = np.isfinite(grid)
+        if not np.all(valid):
+            _, idx = distance_transform_edt(~valid, return_indices=True)
+            grid = grid[idx[0], idx[1]]
+        opening_span = 45.0 if is_metric else 0.30 * h_span
+        k = max(5, min(min(nx, ny) | 1, int(round(opening_span / cell)) | 1))
+        ground_grid = gaussian_filter(grey_opening(grid, size=(k, k)), sigma=1.5)
+        hag = z - ground_grid[gy, gx]
+
+    ground_band = 1.5 if is_metric else max(0.08 * v_span, 1e-3)
+    low_curb_band = 0.65 if is_metric else max(0.035 * v_span, 5e-4)
+    if normals_up is not None:
+        ground_geom = (hag < low_curb_band) | ((hag < ground_band) & (normals_up > 0.72))
+    else:
+        ground_geom = hag < ground_band
+
+    bldg_id = CLASS_TO_ID["BUILDING"]
+    bldg_mask = labels == bldg_id
+    out_labels = labels.copy()
+    out_confs = confidences.copy()
+    reclass_ground = bldg_mask & ground_geom
+
+    if rgb is not None and len(rgb) == n:
+        r, g, b = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+        sat = np.max(rgb, axis=1) - np.min(rgb, axis=1)
+        exg = 2.0 * g - r - b
+        green_veg = (g >= r - 2.0) & (g - b >= 12.0) & (exg >= 12.0)
+        gray_road = (sat < 22.0) & (~green_veg) & (r - b < 18.0)
+
+        out_labels[reclass_ground] = CLASS_TO_ID["GROUND"]
+        out_labels[reclass_ground & gray_road] = CLASS_TO_ID["ROAD"]
+        out_labels[reclass_ground & green_veg] = CLASS_TO_ID["VEGETATION"]
+
+        elev_veg = bldg_mask & (~ground_geom) & (g > r + 4.0) & (g - b >= 14.0) & (exg >= 16.0)
+        out_labels[elev_veg] = CLASS_TO_ID["VEGETATION"]
+    else:
+        out_labels[reclass_ground] = CLASS_TO_ID["GROUND"]
+
+    changed = out_labels != labels
+    if np.any(changed):
+        out_confs[changed] = np.clip(out_confs[changed], 0.65, 0.85)
+    return out_labels, out_confs, int(np.sum(changed))
 
 
 def smooth_boundaries(mesh, face_labels, face_confidences):

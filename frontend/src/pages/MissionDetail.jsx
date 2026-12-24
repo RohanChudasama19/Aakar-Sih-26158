@@ -5,8 +5,8 @@ import styles from './MissionDetail.module.css';
 import { fetchJob, cancelJob, retryJob } from '../api/jobs';
 
 function getStatusDetails(job) {
-  if (job.status === 'completed') {
-    if (job.report?.mesh?.surface_quality === 'FRAGMENTED_SURFACE' || job.report?.warnings?.length > 0) return { label: 'DEGRADED', icon: AlertTriangle, color: 'var(--color-warning)' };
+  if (job.status === 'completed' || job.status === 'completed_with_limitations') {
+    if (job.status === 'completed_with_limitations' || job.report?.mesh?.surface_quality === 'FRAGMENTED_SURFACE' || job.report?.warnings?.length > 0) return { label: 'DEGRADED', icon: AlertTriangle, color: 'var(--color-warning)' };
     return { label: 'COMPLETE', icon: CheckCircle, color: 'var(--color-success)' };
   }
   if (job.status === 'failed') return { label: 'FAILED', icon: XCircle, color: 'var(--color-danger)' };

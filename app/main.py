@@ -614,9 +614,16 @@ def get_job(jid, include_reps=True):
             pass
 
     if data["status"] == "completed":
-        # Physically verify artifacts exist
+        # Physically verify completion artifacts exist (GLB or outputs directory)
         work_dir = Path(DATA) / jid / "work"
-        if not (work_dir / "outputs" / "model.glb").exists() and not (work_dir / "outputs" / "mesh" / "model.glb").exists() and not (work_dir / "outputs" / "mesh.glb").exists() and not (Path(DATA) / jid / "model.glb").exists():
+        outputs_dir = work_dir / "outputs"
+        has_glb = (
+            (outputs_dir / "model.glb").exists()
+            or (outputs_dir / "mesh" / "model.glb").exists()
+            or (outputs_dir / "mesh.glb").exists()
+            or (Path(DATA) / jid / "model.glb").exists()
+        )
+        if not has_glb and not outputs_dir.exists():
             data["status"] = "failed"
             data["message"] = "Job marked completed but physical GLB artifact is missing."
             try:

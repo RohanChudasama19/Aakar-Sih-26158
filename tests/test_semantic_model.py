@@ -156,3 +156,37 @@ def test_preprocess_wires_dynamic_masking(tmp_path, monkeypatch):
     assert result2 is not None
     assert result2["dynamic_masking"] is False
     assert result2["masked_detections"] == 0
+
+
+def test_geometric_refinement_separates_ground_road_veg_from_building():
+    from app.pipeline.semantic import _refine_semantics_with_geometry
+
+    # 12x12 grid of flat ground triangles at z=0 with gray road, brown soil, green grass bands,
+    # plus a raised flat building roof at z=8.0m (6x6 patch = 36 samples) -> total 180 samples.
+    gx, gy = np.meshgrid(np.linspace(-25.0, 25.0, 12), np.linspace(-25.0, 25.0, 12))
+    coords_ground = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(144)])
+    rgb_ground = np.zeros((144, 3), dtype=np.float32)
+    rgb_ground[:48] = [110.0, 112.0, 114.0]  # Neutral gray asphalt -> ROAD
+    rgb_ground[48:96] = [145.0, 105.0, 70.0]  # Warm brown dirt -> GROUND
+    rgb_ground[96:] = [60.0, 145.0, 55.0]  # Green lawn -> VEGETATION
+
+    rx, ry = np.meshgrid(np.linspace(-6.0, 6.0, 6), np.linspace(-6.0, 6.0, 6))
+    coords_roof = np.column_stack([rx.ravel(), ry.ravel(), np.full(36, 8.0)])
+    rgb_roof = np.full((36, 3), [135.0, 138.0, 140.0], dtype=np.float32)
+
+    coords = np.vstack([coords_ground, coords_roof])
+    rgb = np.vstack([rgb_ground, rgb_roof])
+    labels = np.full(len(coords), CLASS_TO_ID["BUILDING"], dtype=np.uint8)
+    confs = np.full(len(coords), 0.75, dtype=np.float32)
+    normals_up = np.ones(len(coords), dtype=np.float64)
+
+    refined, refined_confs, changed = _refine_semantics_with_geometry(
+        coords, rgb, labels, confs, np.eye(3), is_metric=True, normals_up=normals_up
+    )
+
+    assert changed == 144
+    assert np.all(refined[:48] == CLASS_TO_ID["ROAD"])
+    assert np.all(refined[48:96] == CLASS_TO_ID["GROUND"])
+    assert np.all(refined[96:144] == CLASS_TO_ID["VEGETATION"])
+    assert np.all(refined[144:] == CLASS_TO_ID["BUILDING"])
+    assert np.all(refined_confs >= 0.65)

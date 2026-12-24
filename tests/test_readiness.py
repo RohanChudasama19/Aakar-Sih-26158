@@ -43,9 +43,10 @@ def test_compute_features_distributed():
 
 
 def test_analyze_telemetry():
-    # Missing telemetry
+    # Missing telemetry emits warning and allows RELATIVE coordinate reconstruction
     res_missing = analyze_telemetry([], {}, CONFIG["telemetry"])
-    assert "Missing mandatory GPS telemetry." in res_missing["blocking_reasons"]
+    assert res_missing["blocking_reasons"] == []
+    assert any("No GPS telemetry provided" in w for w in res_missing["warnings"])
 
     # Valid telemetry
     valid_gps = [

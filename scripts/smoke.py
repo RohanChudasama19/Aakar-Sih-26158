@@ -20,6 +20,12 @@ report = run_pipeline(
     lambda s, p, m: print(f"{s} {p:5.1f}% {m}", flush=True),
 )
 assert set(report["stages"]) == set("ABCDEF")
-for filename in ["model.glb", "model.obj", "cloud.ply", "report.json", "semantic_labels.npz"]:
+for filename in [
+    "mesh/model.glb",
+    "mesh/model.obj",
+    "pointcloud/cloud_metric.ply",
+    "mission_report.json",
+    "semantic_labels.npz",
+]:
     assert (inputs.parent / "work" / "outputs" / filename).stat().st_size > 0
 print("PASS — inspect", inputs.parent / "work" / "artifacts.zip")

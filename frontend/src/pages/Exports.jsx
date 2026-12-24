@@ -17,7 +17,7 @@ const Exports = () => {
         const j = await fetchJob(jobId);
         setMission(j);
         
-        if (j.status === 'completed' || j.status === 'degraded') {
+        if (j.status === 'completed' || j.status === 'completed_with_limitations' || j.status === 'degraded') {
            const res = await fetch('/api/jobs/' + jobId + '/files');
            if (res.ok) {
               const fileList = await res.json();
