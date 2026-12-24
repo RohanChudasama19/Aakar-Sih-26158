@@ -200,6 +200,7 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     png_params = [cv2.IMWRITE_PNG_COMPRESSION, 1]
 
+    out_width, out_height = source_size[0], source_size[1]
     try:
         if selected:
             exported = 0
@@ -211,6 +212,7 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
                     raw = cv2.imread(str(cache_path))
                     if raw is None:
                         continue
+                    out_height, out_width = raw.shape[:2]
                     name = f_meta["name"]
 
                     mask = None
@@ -280,8 +282,8 @@ def extract(video, out, options, gps_rows, meta, k_test, notify):
         "masked_detections": masked,
         "dynamic_masking": detector is not None,
         "truncated": False,
-        "width": source_size[0],
-        "height": source_size[1],
+        "width": out_width,
+        "height": out_height,
     }
     (out.parent / "preprocess.json").write_text(json.dumps(result, indent=2))
     return ready_report, result

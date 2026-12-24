@@ -236,14 +236,24 @@ class ColmapPatchMatchBackend(DenseBackend):
                 with open(dense_dir / "pm_photo_log.txt", "w") as f:
                     f.write(r_pm_photo.stdout + "\n" + r_pm_photo.stderr)
 
-                # Verify Photometric Output
+                # Verify Photometric Output (tolerate isolated skipped frames that lacked source overlap)
                 depth_dir = stereo_dir / "depth_maps"
                 normal_dir = stereo_dir / "normal_maps"
-                for img in ref_images:
-                    if not (depth_dir / f"{img}.photometric.bin").exists():
-                        raise RuntimeError(f"Pass 1 Photometric failed: missing depth map for {img}")
-                    if not (normal_dir / f"{img}.photometric.bin").exists():
-                        raise RuntimeError(f"Pass 1 Photometric failed: missing normal map for {img}")
+                valid_photo_refs = [
+                    img
+                    for img in ref_images
+                    if (depth_dir / f"{img}.photometric.bin").exists()
+                    and (normal_dir / f"{img}.photometric.bin").exists()
+                ]
+                min_valid_refs = max(3, int(len(ref_images) * 0.7))
+                if len(valid_photo_refs) < min_valid_refs:
+                    raise RuntimeError(
+                        f"Pass 1 Photometric failed: only {len(valid_photo_refs)}/{len(ref_images)} depth maps written"
+                    )
+                if len(valid_photo_refs) < len(ref_images):
+                    skipped = len(ref_images) - len(valid_photo_refs)
+                    progress(62, f"Pass 1 complete ({len(valid_photo_refs)}/{len(ref_images)}; skipped {skipped})")
+                    ref_images = valid_photo_refs
 
                 # ==========================================
                 # PASS 2: GEOMETRIC
@@ -376,12 +386,17 @@ class ColmapPatchMatchBackend(DenseBackend):
                     with open(dense_dir / "pm_geom_log.txt", "w") as f:
                         f.write(r_pm_geom.stdout + "\n" + r_pm_geom.stderr)
 
-                    # Verify Geometric Output
-                    for img in ref_images:
-                        if not (depth_dir / f"{img}.geometric.bin").exists():
-                            raise RuntimeError(f"Pass 2 Geometric failed: missing depth map for {img}")
-                        if not (normal_dir / f"{img}.geometric.bin").exists():
-                            raise RuntimeError(f"Pass 2 Geometric failed: missing normal map for {img}")
+                    # Verify Geometric Output (tolerate isolated skipped frames)
+                    valid_geom_refs = [
+                        img
+                        for img in ref_images
+                        if (depth_dir / f"{img}.geometric.bin").exists()
+                        and (normal_dir / f"{img}.geometric.bin").exists()
+                    ]
+                    if len(valid_geom_refs) < max(3, int(len(ref_images) * 0.7)):
+                        raise RuntimeError(
+                            f"Pass 2 Geometric failed: only {len(valid_geom_refs)}/{len(ref_images)} depth maps written"
+                        )
 
                 t_patchmatch = round(time.monotonic() - t_pm0, 1)
 

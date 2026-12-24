@@ -189,3 +189,33 @@ def test_geometric_refinement_separates_ground_road_veg_from_building():
     assert np.all(refined[96:144] == CLASS_TO_ID["VEGETATION"])
     assert np.all(refined[144:] == CLASS_TO_ID["BUILDING"])
     assert np.all(refined_confs >= 0.65)
+
+
+def test_preprocess_reports_exported_downscaled_resolution(tmp_path):
+    """preprocess.extract() must return actual exported (width, height), not pre-resize source_size."""
+    from app.pipeline import preprocess
+
+    video_path = tmp_path / "src_4k_ratio.mp4"
+    writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (640, 360))
+    rng = np.random.default_rng(1)
+    for _ in range(4):
+        writer.write(rng.integers(0, 255, (360, 640, 3), dtype=np.uint8))
+    writer.release()
+
+    meta = {"video_fps": 10.0, "video_duration_sec": 0.4, "start_time_utc": "2026-01-01T00:00:00Z"}
+    _, result = preprocess.extract(
+        video_path,
+        tmp_path / "work" / "frames",
+        {"max_frames": 4, "max_width": 320, "blur_threshold": 0.0, "dynamic_masking": False, "profile": "FAST_QUALITY"},
+        [],
+        meta,
+        None,
+        lambda p, m: None,
+    )
+    assert result is not None
+    assert result["source_resolution"] == [640, 360]
+    assert result["width"] == 320
+    assert result["height"] == 180
+    sample_png = next((tmp_path / "work" / "frames").glob("*.png"))
+    img = cv2.imread(str(sample_png))
+    assert (img.shape[1], img.shape[0]) == (320, 180)

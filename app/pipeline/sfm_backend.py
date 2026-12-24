@@ -307,7 +307,15 @@ class COLMAPBackend(SfMBackend):
                         pct, f"COLMAP {profile.mapper_strategy}: registered {reg_n}/{total_frames} frames"
                     )
 
-        colmap.run(mapper_cmd, work, on_line=_on_mapper_line)
+        global_mapper_failed = False
+        try:
+            colmap.run(mapper_cmd, work, on_line=_on_mapper_line)
+        except subprocess.CalledProcessError as exc:
+            if profile.mapper_strategy != "GLOBAL_FAST":
+                raise
+            global_mapper_failed = True
+            logger.warning("global_mapper failed (%s); falling back to incremental GPU mapper", exc)
+            progress_callback(34, "Global mapper failed; falling back to incremental GPU mapper")
 
         def _convert_and_count(model_dir: Path, out_txt: Path):
             choices_local = list(model_dir.glob("*/images.bin"))
@@ -349,9 +357,11 @@ class COLMAPBackend(SfMBackend):
         # 4. Model Selection and Conversion (fallback to incremental GPU mapper if global_mapper dropped >15% cameras)
         progress_callback(40, "COLMAP model conversion and metric parsing")
         textdir = work / "sparse_txt"
-        best_model_path, poses = _convert_and_count(models, textdir)
+        best_model_path, poses = (None, {}) if global_mapper_failed else _convert_and_count(models, textdir)
 
-        if profile.mapper_strategy == "GLOBAL_FAST" and len(poses) < max(3, int(total_frames * 0.85)):
+        if profile.mapper_strategy == "GLOBAL_FAST" and (
+            global_mapper_failed or len(poses) < max(3, int(total_frames * 0.85))
+        ):
             progress_callback(
                 36,
                 f"Global mapper registered {len(poses)}/{total_frames}; running incremental GPU mapper for full coverage",
