@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { createViewer } from '../../viewer/viewer.js';
 import { HeatmapPanel } from './HeatmapPanel.jsx';
 
-export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate }) => {
+export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate, measureCard }) => {
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
   const labelRef = useRef(null);
@@ -104,6 +104,7 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate 
         missionId={mission.id}
         viewer={viewerState}
         clickedFaceIndex={clickedFaceIndex}
+        measureCard={measureCard}
       />
     </div>
   );

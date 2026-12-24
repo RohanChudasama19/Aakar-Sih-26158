@@ -487,18 +487,12 @@
   color: #fff;
 }
 .measureOverlay {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  width: 268px;
-  background-color: var(--glass-bg, rgba(13, 29, 34, 0.92));
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
-  z-index: 90;
+  width: 100%;
+  background-color: #161e1a;
+  border: 1px solid #4a5c50;
+  border-radius: 6px;
+  padding: 10px 12px;
   color: var(--text-primary);
-  box-shadow: var(--shadow-subtle);
 }
 .measureHeader {
   display: flex;
