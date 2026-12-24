@@ -6,6 +6,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
+
 def compute_surface_support(mesh_centroids, dense_pts):
     if len(dense_pts) == 0:
         return np.zeros(len(mesh_centroids))

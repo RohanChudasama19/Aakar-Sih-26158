@@ -2,6 +2,7 @@ from app.pipeline.dense_backend import determine_dense_profile as dense_det
 from app.pipeline.profiles import FAST_QUALITY_V1
 from app.pipeline.sfm_backend import determine_profile as sfm_det
 
+
 def test_fast_quality_profile_resolution():
     options = {"profile": "FAST_QUALITY"}
 

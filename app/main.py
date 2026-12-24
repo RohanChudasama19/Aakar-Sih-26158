@@ -622,7 +622,7 @@ def get_job(jid, include_reps=True):
                         db_j.status = "failed"
                         db_j.message = data["message"]
                         s.commit()
-            except:
+            except Exception:
                 pass
 
     if include_reps and data["status"] == "completed":

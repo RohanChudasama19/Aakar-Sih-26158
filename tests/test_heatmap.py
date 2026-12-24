@@ -2,6 +2,7 @@ import numpy as np
 
 from app.pipeline.heatmap_engine import compute_point_density, compute_surface_support
 
+
 def test_surface_support_synthetic():
     # Dense cloud: a plane at z=0
     dense_pts = np.array([
