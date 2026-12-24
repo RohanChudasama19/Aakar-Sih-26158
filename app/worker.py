@@ -115,7 +115,8 @@ def process_job(job_id):
 
 if __name__ == "__main__":
     from redis import Redis
-    from rq import Queue, SimpleWorker as Worker
+    from rq import Queue
+    from rq import SimpleWorker as Worker
 
     init_db()
     connection = Redis.from_url(REDIS_URL)

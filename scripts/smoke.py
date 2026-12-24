@@ -16,7 +16,7 @@ for source, target in [("sample.mp4", "video.mp4"), ("gps.csv", "gps.csv"), ("fl
 report = run_pipeline(
     inputs,
     inputs.parent / "work",
-    {"max_width": 640, "max_frames": 60},
+    {"max_width": 640, "max_frames": 60, "use_gpu": False},
     lambda s, p, m: print(f"{s} {p:5.1f}% {m}", flush=True),
 )
 assert set(report["stages"]) == set("ABCDEF")

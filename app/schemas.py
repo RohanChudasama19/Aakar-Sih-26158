@@ -1,6 +1,6 @@
 import csv
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -37,19 +37,18 @@ def telemetry(path: Path) -> List[Dict[str, Any]]:
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
         fields = set(reader.fieldnames or [])
-        
+
         # Check required fields (support timestamp or timestamp_utc)
         has_ts = "timestamp_utc" in fields or "timestamp" in fields
         has_lat = "latitude" in fields
         has_lon = "longitude" in fields
         has_alt = "altitude_m" in fields or "altitude" in fields
-        
+
         if not (has_ts and has_lat and has_lon and has_alt):
             raise ValueError("GPS CSV requires core columns: timestamp, latitude, longitude, altitude")
-            
+
         ts_col = "timestamp_utc" if "timestamp_utc" in fields else "timestamp"
-        alt_col = "altitude_m" if "altitude_m" in fields else "altitude"
-            
+
         rows = []
         for r in reader:
             ts_str = r[ts_col].replace("Z", "+00:00")
@@ -61,7 +60,7 @@ def telemetry(path: Path) -> List[Dict[str, Any]]:
             except ValueError:
                 # Fallback to direct float parsing if it's already a unix timestamp
                 ts_val = float(ts_str)
-                
+
             x = {}
             for k in fields:
                 if k not in (ts_col,):
@@ -69,20 +68,20 @@ def telemetry(path: Path) -> List[Dict[str, Any]]:
                         x[k] = float(r[k])
                     except ValueError:
                         x[k] = r[k]
-                        
+
             # Normalize altitude key to altitude_m for downstream compatibility
             if "altitude_m" not in x and "altitude" in x:
                 x["altitude_m"] = x["altitude"]
-                
+
             # Normalize frame key to avoid KeyError downstream
             if "frame" not in x:
                 x["frame"] = 0
             elif x["frame"] < 0 or x["frame"] != int(x["frame"]):
                 raise ValueError("GPS frame must be a nonnegative integer")
-                
+
             x["time"] = ts_val
-            
-            # The downstream checks require validity across core fields, 
+
+            # The downstream checks require validity across core fields,
             # we just ensure they aren't completely degenerate
             if (
                 abs(x["latitude"]) > 90
@@ -122,7 +121,6 @@ def derive_metadata_from_video(
 ) -> Dict[str, Any]:
     """Derive a valid flight metadata dict directly from a decoded video for RELATIVE mode."""
     import cv2
-    from datetime import datetime, timedelta, timezone
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -191,7 +189,7 @@ def intrinsics(meta: Dict[str, Any], width: int, height: int, override: Optional
         # We will initialize with a generic prior and let SIMPLE_RADIAL refine it.
         source = CalibrationSource.METADATA_DERIVED
         state = CalibrationState.ESTIMATED
-        
+
         orig_w = int(x.get("image_width_px", width))
         orig_h = int(x.get("image_height_px", height))
 
@@ -201,7 +199,7 @@ def intrinsics(meta: Dict[str, Any], width: int, height: int, override: Optional
             # Reasonable prior for wide-angle UAV cameras: 75-85 deg FOV
             # fx roughly equals 0.85 * width.
             focal_guess = 0.85 * orig_w
-        
+
         cam = CameraModel(
             model_type=CameraModelType.SIMPLE_RADIAL,
             width=orig_w,

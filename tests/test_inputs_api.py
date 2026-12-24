@@ -62,7 +62,7 @@ def test_shared_token_protects_api(monkeypatch):
 
 def test_job_options_profile_persisted(monkeypatch):
     import json
-    import uuid
+
     import app.main as main
     from app.db import Job, Session
 

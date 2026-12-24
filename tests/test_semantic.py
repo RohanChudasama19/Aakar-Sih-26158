@@ -1,8 +1,10 @@
 import numpy as np
-import pytest; torch = pytest.importorskip("torch")
+import pytest
 
-from app.pipeline.semantic_model import UAVID_TO_AAKAR, AAKARClass, SemanticPipeline, UAVidClass
-from scripts.semantic.train import build_model, compute_iou, rgb_to_mask
+torch = pytest.importorskip("torch")
+
+from app.pipeline.semantic_model import UAVID_TO_AAKAR, AAKARClass, SemanticPipeline, UAVidClass  # noqa: E402
+from scripts.semantic.train import build_model, compute_iou, rgb_to_mask  # noqa: E402
 
 
 def test_class_mapping():
@@ -89,9 +91,6 @@ def test_temporal_confirmation():
     m2 = np.array([False, True, False])
     out = pipeline.temporally_confirm_dynamics([m1, m2])
     assert np.array_equal(out, np.array([True, True, False]))
-
-
-import pytest
 
 
 def test_rgb_class_conversion():

@@ -8,12 +8,11 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-import torchvision.transforms.functional as TF
 import torchvision.transforms as transforms
+import torchvision.transforms.functional as TF
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 from torchvision.models.segmentation import LRASPP_MobileNet_V3_Large_Weights, lraspp_mobilenet_v3_large
-from torchvision.models.segmentation.lraspp import LRASPPHead
 
 COLOR_MAP = {
     (0, 0, 0): 0,
@@ -255,7 +254,7 @@ def main():
         iou, precision, recall, f1 = compute_iou(conf_matrix)
         miou = np.mean(iou)
 
-        runtime = time.time() - t0
+        _runtime = time.time() - t0
         peak_vram = torch.cuda.max_memory_allocated() / (1024**2) if device.type == "cuda" else 0
 
         history.append(

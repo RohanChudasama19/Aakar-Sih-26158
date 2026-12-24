@@ -1,6 +1,10 @@
 import os
 import shutil
+import subprocess
 from typing import Optional
+
+import numpy as np
+from scipy.spatial.transform import Rotation
 
 
 def resolve_colmap_executable() -> Optional[str]:
@@ -45,11 +49,6 @@ def get_colmap_env() -> dict:
 
 
 """External COLMAP 3.9 CLI integration; every command is checked and logged."""
-
-import subprocess
-
-import numpy as np
-from scipy.spatial.transform import Rotation
 
 
 def run(args, work, on_line=None):

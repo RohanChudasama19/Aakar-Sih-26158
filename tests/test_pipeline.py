@@ -19,7 +19,10 @@ def test_real_cpu_pipeline_all_stages_and_export_roundtrips(tmp_path):
         shutil.copy(ROOT / "samples" / src, inputs / dst)
     events = []
     report = run_pipeline(
-        inputs, tmp_path / "work", {"max_frames": 60, "max_width": 640}, lambda s, p, m: events.append((s, p))
+        inputs,
+        tmp_path / "work",
+        {"max_frames": 60, "max_width": 640, "use_gpu": False},
+        lambda s, p, m: events.append((s, p)),
     )
     out = tmp_path / "work/outputs"
     assert {s for s, p in events} == set("ABCDEF")

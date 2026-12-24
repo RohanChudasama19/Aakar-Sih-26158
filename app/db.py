@@ -1,13 +1,11 @@
-import uuid
 import time
+import uuid
 from typing import Any, Dict
 
-from sqlalchemy import JSON, Float, String, ForeignKey, create_engine, text
+from sqlalchemy import JSON, Float, ForeignKey, String, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .config import DATABASE_URL
-
-from sqlalchemy import event
 
 engine = create_engine(
     DATABASE_URL,
@@ -60,13 +58,13 @@ def init_db() -> None:
     with engine.begin() as conn:
         # Create projects table
         Base.metadata.create_all(engine)
-        
+
         # Check if project_id exists on jobs
         result = conn.execute(text("PRAGMA table_info(jobs)")).fetchall()
         columns = [row[1] for row in result]
         if "project_id" not in columns:
             conn.execute(text("ALTER TABLE jobs ADD COLUMN project_id VARCHAR(36) REFERENCES projects(id)"))
-    
+
     # Seed legacy project and assign unassociated jobs
     with Session.begin() as s:
         legacy = s.get(Project, "default-legacy-project")
@@ -77,7 +75,7 @@ def init_db() -> None:
                 description="Auto-migrated missions without an assigned project.",
             )
             s.add(legacy)
-        
+
         # Assign unassociated jobs
         s.execute(text("UPDATE jobs SET project_id = 'default-legacy-project' WHERE project_id IS NULL"))
 

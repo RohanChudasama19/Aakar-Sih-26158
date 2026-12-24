@@ -1,6 +1,10 @@
 import asyncio
+import base64
 import json
 import os
+import platform
+import re as _re
+import secrets
 import shutil
 import time
 import uuid
@@ -9,14 +13,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
+import psutil
 import structlog
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from .config import API_TOKEN, DATA, MAX_UPLOAD_BYTES, REDIS_URL, ROOT
-from .db import Job, Session, init_db, serialize, update
+from .db import Job, Project, Session, init_db, serialize, serialize_project, update
 from .schemas import metadata, telemetry
 
 structlog.configure(
@@ -98,18 +104,14 @@ async def protect(request: Request, call_next):
     request_id = str(uuid.uuid4())
     request.state.request_id = request_id
     if API_TOKEN:
-        import secrets
-        import base64
-        from fastapi.responses import Response
-
         auth_header = request.headers.get("authorization", "")
         authorized = False
-        
+
         if auth_header.startswith("Bearer "):
             token = auth_header.removeprefix("Bearer ")
             if secrets.compare_digest(token, API_TOKEN):
                 authorized = True
-                
+
         elif auth_header.startswith("Basic "):
             try:
                 encoded = auth_header.removeprefix("Basic ")
@@ -119,7 +121,7 @@ async def protect(request: Request, call_next):
                     authorized = True
             except Exception:
                 pass
-                
+
         if not authorized:
             return Response("Authentication required", status_code=401, headers={"WWW-Authenticate": "Basic realm=\"AAKAR\""})
 
@@ -160,14 +162,8 @@ def queue_health():
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    from fastapi.responses import Response
-
     return Response(content=b"", media_type="image/x-icon", status_code=204)
 
-
-import psutil
-import shutil
-import platform
 
 @app.get('/api/system/info')
 def system_info():
@@ -246,21 +242,19 @@ async def submit(
     if not 1 <= len(name.strip()) <= 160:
         raise HTTPException(422, "Mission name must be 1â€“160 characters")
     # PRE-FLIGHT DISK CHECK
-    from app.config import DATA
-    import shutil
     try:
         video.file.seek(0, 2)
         video_size = video.file.tell()
         video.file.seek(0)
-    except:
-        video_size = 50 * 1024 * 1024 # 50 MB fallback
-        
+    except Exception:
+        video_size = 50 * 1024 * 1024  # 50 MB fallback
+
     estimated_need_bytes = video_size * 3 + (max_frames * 12 * 1024 * 1024) + (2 * 1024**3)
-    
+
     total, used, free = shutil.disk_usage(DATA)
     if free < estimated_need_bytes:
         raise HTTPException(
-            413, 
+            413,
             f"INSUFFICIENT_DISK_SPACE: Estimated requirement ~{estimated_need_bytes/(1024**3):.2f} GB, but only {free/(1024**3):.2f} GB available on volume."
         )
 
@@ -274,9 +268,8 @@ async def submit(
             422,
             "Custom PT loading is disabled. Only an administrator may enable trusted checkpoint loading; PT files can execute code.",
         )
-    
+
     with Session.begin() as s:
-        from .db import Project
         if not s.get(Project, project_id):
             raise HTTPException(422, "Project does not exist")
 
@@ -447,9 +440,6 @@ def retry_job(jid: str):
     return {"status": "queued"}
 
 
-from .db import Project, serialize_project
-from pydantic import BaseModel, constr
-
 class ProjectCreate(BaseModel):
     name: str
     description: str = ""
@@ -463,7 +453,7 @@ class ProjectUpdate(BaseModel):
 @app.get("/api/projects")
 def list_projects():
     with Session() as s:
-        projects = s.query(Project).filter(Project.archived_at == None).all()
+        projects = s.query(Project).filter(Project.archived_at.is_(None)).all()
         # count missions
         res = []
         for p in projects:
@@ -572,7 +562,6 @@ def jobs():
             res.append(d)
         return res
 
-import re as _re
 _JID_RE = _re.compile(r'^[a-zA-Z0-9_-]{1,64}$')
 
 def get_job(jid, include_reps=True):
@@ -610,7 +599,7 @@ def get_job(jid, include_reps=True):
                     db_j.status = "failed"
                     db_j.message = data["message"]
                     s.commit()
-        except:
+        except Exception:
             pass
 
     if data["status"] == "completed":
@@ -1218,8 +1207,6 @@ def _fmt(v) -> str:
     return f"{v:.4f}"
 
 
-from starlette.exceptions import HTTPException as StarletteHTTPException
-
 VALID_SPA_ROUTES = {"", "projects", "missions", "new", "workspace", "analytics", "quality", "models", "exports", "settings"}
 
 @app.get('/api/jobs/{jid}/heatmaps/{metric}')
@@ -1228,14 +1215,14 @@ def get_heatmap_artifact(jid: str, metric: str):
     # Prevent traversal
     if '..' in metric or '/' in metric or '\\\\' in metric:
         raise HTTPException(400, 'Invalid metric name')
-        
+
     base_dir = DATA / jid / 'work' / 'outputs' / 'heatmaps'
     json_path = base_dir / f"{metric}.json"
     bin_path = base_dir / f"{metric}.bin"
-    
+
     if not json_path.exists() or not bin_path.exists():
         raise HTTPException(404, 'Heatmap artifact not found')
-        
+
     return FileResponse(bin_path, media_type='application/octet-stream', headers={
         "X-Heatmap-Metadata": str(json_path.name) # Simple way to indicate metadata is available
     })
@@ -1245,11 +1232,11 @@ def get_heatmap_metadata(jid: str, metric: str):
     get_job(jid)
     if '..' in metric or '/' in metric or '\\\\' in metric:
         raise HTTPException(400, 'Invalid metric name')
-        
+
     json_path = DATA / jid / 'work' / 'outputs' / 'heatmaps' / f"{metric}.json"
     if not json_path.exists():
         raise HTTPException(404, 'Heatmap metadata not found')
-        
+
     import json
     with open(json_path, 'r') as f:
         return json.load(f)
@@ -1259,15 +1246,15 @@ async def custom_404_handler(request: Request, exc: HTTPException):
     path = request.url.path
     if path.startswith("/api/") or path.startswith("/assets/"):
         return JSONResponse({"detail": "Not found"}, status_code=404)
-    
+
     segments = path.strip("/").split("/")
     root_segment = segments[0] if segments else ""
-    
+
     if root_segment in VALID_SPA_ROUTES:
         index = ROOT / "web" / "index.html"
         if index.exists():
             return FileResponse(index)
-            
+
     return JSONResponse({"detail": "Not found"}, status_code=404)
 
     return JSONResponse({"detail": "Frontend not built"}, status_code=404)

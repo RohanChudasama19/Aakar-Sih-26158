@@ -5,7 +5,6 @@ import numpy as np
 import onnxruntime as ort
 import torch
 from torchvision.models.segmentation import lraspp_mobilenet_v3_large
-from torchvision.models.segmentation.lraspp import LRASPPHead
 
 
 def build_model(num_classes=8):

@@ -76,7 +76,7 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             tree_orig = cKDTree(xyz)
             local_spacing = tree_orig.query(xyz, k=6)[0][:, -1]
             distance, nearest_orig = tree_orig.query(vertices)
-            
+
             mesh_resolution = extent / (2 ** depth)
             effective_spacing = max(spacing, mesh_resolution)
             tolerance = np.clip(local_spacing[nearest_orig] * 1.8, effective_spacing * 1.5, effective_spacing * 5)

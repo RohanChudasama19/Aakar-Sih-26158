@@ -435,7 +435,7 @@ def perform_analysis(
 def evaluate_extracted(frames_data: List[Dict], gps_rows: List[Dict], meta: Dict, intrinsics: Optional[CameraModel] = None) -> Dict:
     if len(frames_data) < 3:
         return {"status": "NOT_READY", "blocking_reasons": ["Could not extract enough valid frames."]}
-        
+
     n = len(frames_data)
     edges = []
     max_dist = CONFIG["overlap"]["max_local_distance"]

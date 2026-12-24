@@ -231,7 +231,6 @@ class ColmapPatchMatchBackend(DenseBackend):
                 # ==========================================
                 # PASS 2: GEOMETRIC
                 # ==========================================
-                t_pm_geom0 = time.monotonic()
                 if profile.get("geom_consistency", False) or profile.get("name") == "FAST_QUALITY":
                     progress(70, f"Running COLMAP patch_match_stereo PASS 2 (Geometric) ({profile['name']})")
 

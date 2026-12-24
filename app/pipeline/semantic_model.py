@@ -70,8 +70,6 @@ class SemanticPipeline:
 
     def _load_onnx_model(self, path: Path):
         try:
-            import onnxruntime as ort
-
             import os
 
             import onnxruntime as ort
@@ -207,7 +205,6 @@ class SemanticPipeline:
         h, w = class_mask.shape
         valid_uv = (u >= 0) & (u < w) & (v >= 0) & (v < h)
 
-        final_valid = np.zeros(N, dtype=bool)
         valid_z_indices = np.where(valid_z)[0]
         final_valid_indices = valid_z_indices[valid_uv]
 
