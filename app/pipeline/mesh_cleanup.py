@@ -78,7 +78,8 @@ def prune_floater_components(
         }
 
     keep_indices = np.sort(np.concatenate(kept_components).astype(np.int64))
-    cleaned = mesh.submesh([keep_indices], append=True, repair=False)
+    submesh_result = mesh.submesh([keep_indices], append=True, repair=False)
+    cleaned = submesh_result[0] if isinstance(submesh_result, list) else submesh_result
 
     # Preserve metadata flags (such as COLMAP provenance) across submesh slicing.
     if hasattr(mesh, "metadata") and isinstance(mesh.metadata, dict):

@@ -59,7 +59,7 @@ def detect_sky_mask(
         return np.full((h, w), 255, dtype=np.uint8)
 
     open_kernel = np.ones((5, 5), dtype=np.uint8)
-    candidate = cv2.morphologyEx(candidate, cv2.MORPH_OPEN, open_kernel)
+    candidate = cv2.morphologyEx(candidate, cv2.MORPH_OPEN, open_kernel).astype(np.uint8)
 
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(candidate, connectivity=8)
     min_pixels = max(1, int(round(h * w * min_area_fraction)))
@@ -73,7 +73,7 @@ def detect_sky_mask(
 
     if np.any(sky):
         dilate_kernel = np.ones((5, 5), dtype=np.uint8)
-        sky = cv2.dilate(sky, dilate_kernel, iterations=1)
+        sky = cv2.dilate(sky, dilate_kernel, iterations=1).astype(np.uint8)
 
     return (255 - sky).astype(np.uint8)
 
