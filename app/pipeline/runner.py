@@ -275,6 +275,14 @@ def run_pipeline(input_dir, work, options=None, callback=None):
                 "metric_state": "RELATIVE",
             }
         )
+    if geo.get("metric_state") == "RELATIVE" and opts.get("auto_level_relative", True):
+        from .orientation import level_reconstruction
+
+        level_stats = level_reconstruction(reconstruction, geo, work_dir=work)
+        sfm_report["leveled_z_up"] = bool(level_stats.get("applied"))
+        if level_stats.get("applied"):
+            sfm_report["level_tilt_angle_deg"] = level_stats.get("tilt_angle_deg")
+            (out / "sfm_report.json").write_text(json.dumps(clean(sfm_report), indent=2))
     np.savez_compressed(work / "sparse.npz", points=reconstruction["points"], colors=reconstruction["colors"])
     (work / "poses.json").write_text(json.dumps(clean(reconstruction["poses"])))
     (work / "alignment.json").write_text(json.dumps(clean(geo), indent=2))

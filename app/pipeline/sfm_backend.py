@@ -155,6 +155,12 @@ class COLMAPBackend(SfMBackend):
             extractor_cmd.extend(["--SiftExtraction.max_num_features", "4096"])
 
         mask_dir = work / "masks"
+        if options.get("enable_sky_masking", False):
+            from .sky_mask import generate_sky_masks
+
+            progress_callback(21, "Generating connected-to-top sky masks")
+            generate_sky_masks(frames_dir, mask_dir, info.get("frames"))
+
         if mask_dir.exists() and len(list(mask_dir.glob("*.png"))) >= total_frames:
             extractor_cmd.extend(["--ImageReader.mask_path", mask_dir])
 

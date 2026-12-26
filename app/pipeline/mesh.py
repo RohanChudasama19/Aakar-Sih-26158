@@ -51,6 +51,12 @@ def build_mesh(points, colors, geo, sfm, k, directory, out_dir=None, options=Non
         if report["textured_face_fraction"] < 0.5:
             report["texture_status"] = "LOW_TEXTURE_SUPPORT"
 
+        if options.get("prune_floaters", True):
+            from .mesh_cleanup import prune_floater_components
+
+            result, cleanup_stats = prune_floater_components(result)
+            report["cleanup"] = cleanup_stats
+
         if out_dir is not None:
             # We save the unsimplified textured mesh for analysis
             result.export(out_dir / "mesh_analysis.ply")
