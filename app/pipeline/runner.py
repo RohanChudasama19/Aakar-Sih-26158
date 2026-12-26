@@ -445,9 +445,7 @@ def run_pipeline(input_dir, work, options=None, callback=None):
         )
     if not geo["valid"]:
         warnings.append(geo["reason"])
-    if (input_dir / "imu.csv").exists() and not (
-        imu_fusion_report and imu_fusion_report.get("status") == "ACTIVE"
-    ):
+    if (input_dir / "imu.csv").exists() and not (imu_fusion_report and imu_fusion_report.get("status") == "ACTIVE"):
         warnings.append(
             "IMU was archived but is not fused: this build has no calibrated IMU-to-camera extrinsics/time-offset estimator."
         )
