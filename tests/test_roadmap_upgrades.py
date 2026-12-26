@@ -121,3 +121,41 @@ def test_imu_extrinsics_rejects_bad_matrix(tmp_path: Path):
     )
     with pytest.raises(ValueError, match="orthogonal"):
         load_imu_camera_extrinsics(bad)
+
+
+def test_preview_api_endpoints_and_depth_script_check(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main_mod
+    from scripts.download_depth_model import check_model
+
+    jid = "11111111-2222-3333-4444-555555555555"
+    preview_dir = tmp_path / jid / "work" / "outputs" / "preview"
+    preview_dir.mkdir(parents=True)
+    (preview_dir / "sparse_preview.ply").write_bytes(b"ply\nend_header\n")
+    (preview_dir / "preview_status.json").write_text(
+        json.dumps({"ready": True, "point_count": 42, "camera_count": 5, "elapsed_sec": 3.1, "leveled_z_up": True}),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(main_mod, "DATA", tmp_path)
+    monkeypatch.setattr(
+        main_mod,
+        "get_job",
+        lambda job_id, include_reps=True: {"id": job_id, "status": "running", "name": "Test"},
+    )
+
+    client = TestClient(main_mod.app)
+    resp = client.get(f"/api/jobs/{jid}/preview")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ready"] is True
+    assert body["point_count"] == 42
+    assert body["sparse_preview_url"] == f"/api/jobs/{jid}/preview/sparse_preview.ply"
+
+    dl = client.get(body["sparse_preview_url"])
+    assert dl.status_code == 200
+    assert dl.content.startswith(b"ply")
+
+    assert client.get(f"/api/jobs/{jid}/preview/secret.txt").status_code == 404
+    assert check_model(tmp_path / "missing_depth.onnx") is False

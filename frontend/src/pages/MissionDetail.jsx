@@ -33,6 +33,7 @@ export default function MissionDetail() {
   const [liveProgress, setLiveProgress] = useState(0);
   const [liveMessage, setLiveMessage] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [previewInfo, setPreviewInfo] = useState(null);
 
   useEffect(() => {
     loadJob();
@@ -60,6 +61,26 @@ export default function MissionDetail() {
       es.close();
     };
   }, [jobId]);
+
+  useEffect(() => {
+    let active = true;
+    const checkPreview = async () => {
+      try {
+        const res = await fetch(`/api/jobs/${jobId}/preview`);
+        if (res.ok) {
+          const data = await res.json();
+          if (active && data?.ready) setPreviewInfo(data);
+        }
+      } catch (err) {}
+    };
+    const effectiveProgress = Number(liveProgress || job?.progress || 0);
+    if (job && (effectiveProgress >= 40 || ['completed', 'completed_with_limitations'].includes(liveStatus || job.status))) {
+      checkPreview();
+    }
+    return () => {
+      active = false;
+    };
+  }, [jobId, job, liveProgress, liveStatus]);
 
   const loadJob = async () => {
     try {
@@ -197,6 +218,39 @@ export default function MissionDetail() {
                 <span>{progressPct}%</span>
               </div>
               <p className={styles.logText}>&gt; {currentJobState.message}</p>
+            </div>
+          )}
+
+          {previewInfo?.ready && (
+            <div className={styles.card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div>
+                  <h3 style={{ margin: '0 0 4px 0' }}>Fast Preview Ready</h3>
+                  <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '13px' }}>
+                    {Number(previewInfo.point_count || 0).toLocaleString()} sparse pts • {previewInfo.camera_count || 0} cams •{' '}
+                    {previewInfo.elapsed_sec}s
+                    {previewInfo.leveled_z_up ? ' • +Z Up' : ''}
+                  </p>
+                </div>
+                <a
+                  href={previewInfo.sparse_preview_url}
+                  download="sparse_preview.ply"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 14px',
+                    borderRadius: '6px',
+                    background: 'var(--accent-primary)',
+                    color: 'white',
+                    textDecoration: 'none',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <Download size={14} /> Download Sparse Preview (.PLY)
+                </a>
+              </div>
             </div>
           )}
 

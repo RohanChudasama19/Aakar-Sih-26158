@@ -729,6 +729,39 @@ def artifact(jid: str, filename: str):
     return FileResponse(p, filename=p.name)
 
 
+@app.get("/api/jobs/{jid}/preview")
+def job_preview_status(jid: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    get_job(jid, include_reps=False)
+    preview_dir = (DATA / jid / "work" / "outputs" / "preview").resolve()
+    status_path = preview_dir / "preview_status.json"
+    if not status_path.is_file():
+        return {"ready": False}
+    try:
+        payload = json.loads(status_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {"ready": False}
+    if payload.get("ready"):
+        payload["sparse_preview_url"] = f"/api/jobs/{jid}/preview/sparse_preview.ply"
+        payload["cameras_url"] = f"/api/jobs/{jid}/preview/cameras.json"
+    return payload
+
+
+@app.get("/api/jobs/{jid}/preview/{filename}")
+def job_preview_file(jid: str, filename: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    if filename not in ("sparse_preview.ply", "cameras.json", "preview_status.json"):
+        raise HTTPException(404, "Preview artifact not found")
+    get_job(jid, include_reps=False)
+    preview_dir = (DATA / jid / "work" / "outputs" / "preview").resolve()
+    p = (preview_dir / filename).resolve()
+    if not p.is_relative_to(preview_dir) or not p.is_file():
+        raise HTTPException(404, "Preview artifact not found")
+    return FileResponse(p, filename=p.name)
+
+
 @app.get("/api/jobs/{jid}/representations")
 def representations(jid: str):
     return get_job_representations(jid, get_job(jid, include_reps=False))
