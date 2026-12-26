@@ -286,15 +286,61 @@ def run_pipeline(input_dir, work, options=None, callback=None):
     np.savez_compressed(work / "sparse.npz", points=reconstruction["points"], colors=reconstruction["colors"])
     (work / "poses.json").write_text(json.dumps(clean(reconstruction["poses"])))
     (work / "alignment.json").write_text(json.dumps(clean(geo), indent=2))
+
+    # Optional calibrated IMU orientation consistency check (strictly blocked without extrinsics)
+    imu_fusion_report = None
+    imu_csv = input_dir / "imu.csv"
+    imu_ext = input_dir / "imu_camera_extrinsics.json"
+    if imu_csv.exists() and imu_ext.exists():
+        from .sensor_fusion import fuse_imu_orientation_priors
+
+        start_utc = float(info.get("start_time_utc", 0.0))
+        frame_times = {
+            idx: start_utc + float(info["frames"][idx]["time_sec"])
+            for idx in reconstruction["poses"]
+            if 0 <= int(idx) < len(info.get("frames", []))
+        }
+        imu_fusion_report = fuse_imu_orientation_priors(reconstruction["poses"], imu_csv, imu_ext, frame_times)
+        (out / "imu_fusion_report.json").write_text(json.dumps(clean(imu_fusion_report), indent=2))
+
+    # Progressive Fast Preview: emit leveled/aligned sparse cloud + cameras before dense MVS
+    fast_preview_report = None
+    if opts.get("fast_preview", True):
+        try:
+            from .viewer_artifacts import generate_fast_preview
+
+            fast_preview_report = generate_fast_preview(out, reconstruction, geo, time.monotonic() - start)
+            if fast_preview_report.get("ready"):
+                progress(
+                    42,
+                    f"Fast preview ready ({fast_preview_report['point_count']} pts, "
+                    f"{fast_preview_report['camera_count']} cams)",
+                )
+        except Exception:
+            pass
+
     stage("C", 43)
     from .dense_backend import execute_dense
 
     with timed("dense"):
         points, colors, dense_report = execute_dense(reconstruction, k, frames_dir, work, opts, geo, progress)
-    if (input_dir / "depth.onnx").exists():
+    depth_model_path = input_dir / "depth.onnx"
+    if not depth_model_path.exists():
+        repo_depth = Path("models/depth/model.onnx")
+        if repo_depth.exists() and opts.get("enable_depth_completion", False):
+            depth_model_path = repo_depth
+    if depth_model_path.exists():
         from .depth import infer
 
-        dense_report["custom_depth"] = infer(input_dir / "depth.onnx", reconstruction, k, originals_dir, out, progress)
+        dense_report["custom_depth"] = infer(
+            depth_model_path,
+            reconstruction,
+            k,
+            originals_dir,
+            out,
+            progress,
+            depth_mode=str(opts.get("depth_mode", "metric_depth")),
+        )
 
     np.savez_compressed(work / "dense.npz", points=points, colors=colors)
 
@@ -399,7 +445,9 @@ def run_pipeline(input_dir, work, options=None, callback=None):
         )
     if not geo["valid"]:
         warnings.append(geo["reason"])
-    if (input_dir / "imu.csv").exists():
+    if (input_dir / "imu.csv").exists() and not (
+        imu_fusion_report and imu_fusion_report.get("status") == "ACTIVE"
+    ):
         warnings.append(
             "IMU was archived but is not fused: this build has no calibrated IMU-to-camera extrinsics/time-offset estimator."
         )
@@ -483,6 +531,8 @@ def run_pipeline(input_dir, work, options=None, callback=None):
             "registered_fraction": len(reconstruction["poses"]) / max(1, len(info["frames"])),
             "independent_accuracy_validated": bool(acc_report and acc_report.get("status") in ("PASSED", "FAILED")),
         },
+        **({"fast_preview": fast_preview_report} if fast_preview_report else {}),
+        **({"imu_fusion": imu_fusion_report} if imu_fusion_report else {}),
         **({"accuracy_validation": acc_report} if acc_report else {}),
     }
     reports_dir = out / "reports"

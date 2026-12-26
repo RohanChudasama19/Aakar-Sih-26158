@@ -165,6 +165,45 @@
   color: var(--text-secondary);
 }
 
+.toggleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  cursor: pointer;
+}
+
+.toggleRow input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--accent-primary);
+}
+
+.toggleRow span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toggleRow strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.toggleRow small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .reviewBlock {
   background: var(--bg-secondary);
   padding: 16px;

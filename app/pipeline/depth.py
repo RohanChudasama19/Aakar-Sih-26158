@@ -33,18 +33,56 @@ def _resolve_frame_path(directory: Path, pose_idx: int, preprocess_frames, sorte
     return None
 
 
-def infer(model, sfm, k, directory, out, notify):
+def _resolve_model_hw(shape: list | tuple, default_size: int = 518) -> tuple[int, int]:
+    """Resolve ONNX NCHW spatial dimensions (supporting fixed and dynamic axes)."""
+    raw_h, raw_w = shape[-2], shape[-1]
+    h = int(raw_h) if isinstance(raw_h, int) else default_size
+    w = int(raw_w) if isinstance(raw_w, int) else default_size
+    if min(h, w) < 32 or max(h, w) > 2048:
+        raise ValueError("Depth ONNX input requires NCHW spatial dimensions between 32 and 2048")
+    return h, w
+
+
+def _fit_depth_scale(pred: np.ndarray, z_true: np.ndarray, mode: str) -> tuple[float, float, float] | None:
+    """Align predicted depth (positive Z or relative inverse) to sparse SfM Z.
+
+    Returns `(scale, shift, median_relative_error)` or `None` if alignment is degenerate.
+    """
+    if mode == "relative_inverse":
+        # Depth Anything / MiDaS outputs affine-invariant inverse depth: 1/z ~ a * pred + b
+        inv_z = 1.0 / np.maximum(z_true, 1e-6)
+        if np.std(pred) < 1e-6:
+            return None
+        design = np.column_stack([pred, np.ones_like(pred)])
+        coeffs, *_ = np.linalg.lstsq(design, inv_z, rcond=None)
+        a, b = float(coeffs[0]), float(coeffs[1])
+        est_inv = a * pred + b
+        if np.mean(est_inv > 1e-6) < 0.8:
+            return None
+        est_z = 1.0 / np.maximum(est_inv, 1e-6)
+        rel = float(np.median(np.abs(est_z - z_true) / np.maximum(z_true, 1e-6)))
+        return a, b, rel
+
+    keep = pred > 1e-5
+    if int(np.sum(keep)) < 20:
+        return None
+    scale = float(np.median(z_true[keep] / pred[keep]))
+    rel = float(np.median(np.abs(scale * pred[keep] - z_true[keep]) / np.maximum(z_true[keep], 1e-6)))
+    return scale, 0.0, rel
+
+
+def infer(model, sfm, k, directory, out, notify, *, depth_mode: str = "metric_depth"):
     import onnxruntime as ort
 
     directory = Path(directory)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
 
-    session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+    avail = ort.get_available_providers()
+    providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail] or ["CPUExecutionProvider"]
+    session = ort.InferenceSession(str(model), providers=providers)
     inp = session.get_inputs()[0]
-    h, w = inp.shape[-2:]
-    if not isinstance(h, int) or not isinstance(w, int) or min(h, w) < 32 or max(h, w) > 2048:
-        raise ValueError("Depth ONNX input requires fixed NCHW spatial dimensions between 32 and 2048")
+    h, w = _resolve_model_hw(inp.shape)
 
     points = []
     colors = []
@@ -60,6 +98,7 @@ def infer(model, sfm, k, directory, out, notify):
         return {
             "frames_scale_aligned": 0,
             "inferred_points": 0,
+            "depth_mode": depth_mode,
             "fused_into_measured_mesh": False,
             "note": "Learned depth is retained separately to avoid treating single-view estimates as measured surfaces.",
         }
@@ -99,17 +138,21 @@ def infer(model, sfm, k, directory, out, notify):
         if good.sum() < 20:
             continue
         uv = uv[good]
-        z = cam[good, 2]
+        z_true = cam[good, 2]
         pred = depth[uv[:, 1], uv[:, 0]]
-        keep = pred > 1e-5
-        if keep.sum() < 20:
+        fit = _fit_depth_scale(pred, z_true, depth_mode)
+        if fit is None:
             continue
-        scale = np.median(z[keep] / pred[keep])
-        relative = np.median(abs(scale * pred[keep] - z[keep]) / z[keep])
+        scale, shift, relative = fit
         if relative > 0.25:
             continue
         yy, xx = np.mgrid[0 : image.shape[0] : 8, 0 : image.shape[1] : 8]
-        z = depth[::8, ::8] * scale
+        sampled = depth[::8, ::8]
+        if depth_mode == "relative_inverse":
+            inv_map = scale * sampled + shift
+            z = np.where(inv_map > 1e-6, 1.0 / np.maximum(inv_map, 1e-6), 0.0)
+        else:
+            z = sampled * scale
         rays = np.c_[xx.ravel(), yy.ravel(), np.ones(xx.size)] @ np.linalg.inv(k).T
         camera = rays * z.ravel()[:, None]
         valid = (z.ravel() > 0) & np.isfinite(camera).all(1)
@@ -128,9 +171,16 @@ def infer(model, sfm, k, directory, out, notify):
     np.savez_compressed(
         out / "inferred_depth_regions.npz", points_sfm=p, colors=c, evidence=np.full(len(p), "inferred")
     )
+    if len(p) > 0:
+        import trimesh
+
+        trimesh.points.PointCloud(p, colors=c).export(out / "inferred_depth_preview.ply")
+    active_providers = session.get_providers() if hasattr(session, "get_providers") else []
     return {
         "frames_scale_aligned": supported,
         "inferred_points": len(p),
+        "depth_mode": depth_mode,
+        "provider": active_providers[0] if active_providers else "CPUExecutionProvider",
         "fused_into_measured_mesh": False,
         "note": "Learned depth is retained separately to avoid treating single-view estimates as measured surfaces.",
     }

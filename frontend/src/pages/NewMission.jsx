@@ -12,13 +12,18 @@ export default function NewMission() {
     name: 'New Reconstruction',
     description: '',
     engine: 'fast_quality',
-    max_frames: 250
+    max_frames: 250,
+    enable_sky_masking: false,
+    auto_level_relative: true,
+    prune_floaters: true,
+    fast_preview: true
   });
   const [files, setFiles] = useState({
     video: null,
     gps: null,
     flight: null,
     imu: null,
+    imu_extrinsics: null,
     barometer: null,
     intrinsics: null,
     rtk: null,
@@ -69,6 +74,7 @@ export default function NewMission() {
 
     // Optional files (API expects specific names or ignores them)
     if (files.imu) fd.append('imu', files.imu);
+    if (files.imu_extrinsics) fd.append('imu_extrinsics', files.imu_extrinsics);
     if (files.barometer) fd.append('barometer', files.barometer);
     if (files.intrinsics) fd.append('intrinsics', files.intrinsics);
     if (files.rtk) fd.append('rtk', files.rtk);
@@ -80,7 +86,18 @@ export default function NewMission() {
     const profile = formData.engine === 'fast_quality' ? 'FAST_QUALITY' : (formData.engine === 'colmap' ? 'QUALITY' : 'FAST');
     fd.append('engine', backendEngine);
     fd.append('max_frames', String(formData.max_frames));
-    fd.append('options', JSON.stringify({ engine: backendEngine, profile, description: formData.description }));
+    fd.append(
+      'options',
+      JSON.stringify({
+        engine: backendEngine,
+        profile,
+        description: formData.description,
+        enable_sky_masking: formData.enable_sky_masking,
+        auto_level_relative: formData.auto_level_relative,
+        prune_floaters: formData.prune_floaters,
+        fast_preview: formData.fast_preview
+      })
+    );
 
     try {
       const res = await fetch('/api/jobs', {
@@ -180,16 +197,21 @@ export default function NewMission() {
                 </label>
               </div>
 
-              <h3 style={{ marginTop: '24px' }}>Optional Sensors (Unsupported Backend marked)</h3>
+              <h3 style={{ marginTop: '24px' }}>Optional Sensors</h3>
               <div className={styles.uploadGrid}>
                 <label className={`${styles.uploadArea} ${files.imu ? styles.hasFile : ''}`}>
                   <h4>IMU Data</h4>
-                  <p>{files.imu ? files.imu.name : '(Not fully processed)'}</p>
+                  <p>{files.imu ? files.imu.name : 'CSV Quaternion Log'}</p>
                   <input type="file" hidden accept=".csv,.json" onChange={e => setFiles({...files, imu: e.target.files[0]})} />
+                </label>
+                <label className={`${styles.uploadArea} ${files.imu_extrinsics ? styles.hasFile : ''}`}>
+                  <h4>IMU Extrinsics</h4>
+                  <p>{files.imu_extrinsics ? files.imu_extrinsics.name : 'JSON Calibration (for IMU fusion)'}</p>
+                  <input type="file" hidden accept=".json" onChange={e => setFiles({...files, imu_extrinsics: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.barometer ? styles.hasFile : ''}`}>
                   <h4>Barometer</h4>
-                  <p>{files.barometer ? files.barometer.name : '(Not fully processed)'}</p>
+                  <p>{files.barometer ? files.barometer.name : 'CSV Altitude Log'}</p>
                   <input type="file" hidden accept=".csv,.json" onChange={e => setFiles({...files, barometer: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.rtk ? styles.hasFile : ''}`}>
@@ -256,6 +278,56 @@ export default function NewMission() {
                 />
                 <span className={styles.helpText}>Controls how many keyframes are sampled evenly across the video for SfM/dense reconstruction.</span>
               </div>
+
+              <div className={styles.field} style={{ marginTop: '20px' }}>
+                <label>Quality & Preview Options</label>
+                <div className={styles.toggleGrid}>
+                  <label className={styles.toggleRow}>
+                    <input
+                      type="checkbox"
+                      checked={formData.auto_level_relative}
+                      onChange={e => setFormData({...formData, auto_level_relative: e.target.checked})}
+                    />
+                    <span>
+                      <strong>Auto-Level (+Z Up)</strong>
+                      <small>Levels non-GPS relative models using camera horizon orientation.</small>
+                    </span>
+                  </label>
+                  <label className={styles.toggleRow}>
+                    <input
+                      type="checkbox"
+                      checked={formData.prune_floaters}
+                      onChange={e => setFormData({...formData, prune_floaters: e.target.checked})}
+                    />
+                    <span>
+                      <strong>Floater Mesh Cleanup</strong>
+                      <small>Removes detached scrap islands while keeping UV seams intact.</small>
+                    </span>
+                  </label>
+                  <label className={styles.toggleRow}>
+                    <input
+                      type="checkbox"
+                      checked={formData.enable_sky_masking}
+                      onChange={e => setFormData({...formData, enable_sky_masking: e.target.checked})}
+                    />
+                    <span>
+                      <strong>Overcast Sky Masking</strong>
+                      <small>Masks flat bright sky touching the top edge before SfM matching.</small>
+                    </span>
+                  </label>
+                  <label className={styles.toggleRow}>
+                    <input
+                      type="checkbox"
+                      checked={formData.fast_preview}
+                      onChange={e => setFormData({...formData, fast_preview: e.target.checked})}
+                    />
+                    <span>
+                      <strong>Fast Preview Stage</strong>
+                      <small>Exports an early sparse point cloud preview before dense MVS finishes.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
           )}
 
@@ -266,6 +338,15 @@ export default function NewMission() {
                 <p><strong>Project:</strong> {projects.find(p => p.id === formData.project_id)?.name || 'Legacy'}</p>
                 <p><strong>Mission Name:</strong> {formData.name}</p>
                 <p><strong>Profile:</strong> {formData.engine.toUpperCase()}</p>
+                <p>
+                  <strong>Options:</strong>{' '}
+                  {[
+                    formData.auto_level_relative && '+Z Auto-Level',
+                    formData.prune_floaters && 'Floater Cleanup',
+                    formData.enable_sky_masking && 'Sky Masking',
+                    formData.fast_preview && 'Fast Preview'
+                  ].filter(Boolean).join(' • ') || 'Default'}
+                </p>
                 
                 <h4 style={{ marginTop: '16px' }}>Attached Files:</h4>
                 <ul className={styles.fileList}>
@@ -273,6 +354,7 @@ export default function NewMission() {
                   <li>GPS: {files.gps?.name || 'None (Relative 3D only)'}</li>
                   <li>Flight: {files.flight?.name || 'Auto-derived from video'}</li>
                   {files.imu && <li>IMU: {files.imu.name}</li>}
+                  {files.imu_extrinsics && <li>IMU Extrinsics: {files.imu_extrinsics.name}</li>}
                   {files.barometer && <li>Barometer: {files.barometer.name}</li>}
                   {files.rtk && <li>RTK: {files.rtk.name}</li>}
                   {files.checkpoints && <li>Checkpoints/GCPs: {files.checkpoints.name}</li>}

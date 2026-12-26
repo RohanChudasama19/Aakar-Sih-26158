@@ -66,6 +66,24 @@ It implements robust **readiness validation**, **Structure-from-Motion (SfM)**, 
 | :---: | :---: |
 | ![Pix4D Office Distance & Slope Measurement](images/pix4d_office_distance_measurement.png) | ![Pix4D Office 3-Point Angle Measurement](images/pix4d_office_angle_measurement.png) |
 
+## 📊 Verified Benchmarks & Quality Progression
+
+| Dataset / Run | Metric State | Cams | Sparse Pts | Med Err (px) | Dense Pts | Mesh Faces | Texture Atlas | Surface Status |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Pix4D Office Building (DJI Phantom 4 • v2)** | `GEOREFERENCED_METRIC` | 85/85 | 74,323 | 0.434 | 4,697,200 | 479,456 | `8192×5339` | `CONNECTED_SURFACE_ESTIMATE` |
+| **Swiss Alps: Preda → Bergün (10.9-min 4K)** | `RELATIVE` | 162/262 | 37,740 | 0.465 | 3,140,842 | 597,499 | `8192×5966` | `CONNECTED_SURFACE_ESTIMATE` |
+| **St. Lambertus v1 (1080p baseline)** | `RELATIVE` | 215/275 | 123,665 | 0.464 | 3,118,307 | 509,494 | `8192×5574` | `FRAGMENTED_SURFACE` |
+| **St. Lambertus v2 (700-frame +Z leveled)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 3,929,739 | 441,449 | `8192×5344` | `CONNECTED_SURFACE_ESTIMATE` |
+| **St. Lambertus v3 (sky-cleaned + floater-pruned)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 3,929,739 | 419,722 | `8192×5344` | `CONNECTED_SURFACE_ESTIMATE` |
+| **St. Lambertus T4 (Colab T4 1920px sky-masked)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 2,460,853 | 331,886 | `8192×5166` | `CONNECTED_SURFACE_ESTIMATE` |
+
+*Built-in pipeline quality upgrades:*
+* **Overcast sky masking (`enable_sky_masking`):** Connected-to-top flat sky masking preserving bright facades and intersecting existing dynamic masks.
+* **Exact `+Z`-up auto-leveling (`auto_level_relative`):** Rodrigues horizon alignment on relative missions (never alters GPS/GCP georeferenced frames), keeping COLMAP `model_path` synced.
+* **UV-welded floater cleanup (`prune_floaters`):** Removes detached scrap islands while keeping UV seams intact so heatmaps match `model.glb` 1:1.
+* **Fast preview mode (`fast_preview`):** Emits an early leveled sparse cloud + camera centers under `preview/` before dense MVS finishes.
+* **Calibrated IMU & monocular depth hooks:** Accepts optional `imu_camera_extrinsics.json` for strict frame-validated IMU orientation residuals and supports both positive Z-depth and affine-invariant inverse-depth ONNX models (`inferred_depth_regions.npz`, kept separated from measured geometry).
+
 ## 🚀 Installation & Quick Start
 
 ### Prerequisites

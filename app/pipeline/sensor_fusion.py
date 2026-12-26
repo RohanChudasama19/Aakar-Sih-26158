@@ -121,6 +121,149 @@ def fuse_orientation():
     raise ValueError("ORIENTATION_FUSION_BLOCKED")
 
 
+def load_imu_camera_extrinsics(path: Path) -> Dict[str, Any]:
+    """Load and validate calibrated camera-from-IMU extrinsics JSON.
+
+    Expected keys:
+    - `rotation_cam_from_imu`: 3x3 proper orthogonal matrix (det ~ +1)
+    - `orientation_convention`: one of `NED`, `ENU`, `RDF`, `FLU`
+    - `time_offset_sec`: float (optional, defaults to 0.0)
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    conv = str(data.get("orientation_convention", "UNKNOWN")).upper()
+    if conv not in ("NED", "ENU", "RDF", "FLU"):
+        raise ValueError(f"Unsupported or unknown IMU orientation_convention: {conv}")
+
+    r_raw = data.get("rotation_cam_from_imu")
+    if r_raw is None:
+        raise ValueError("Missing rotation_cam_from_imu 3x3 matrix")
+    r_mat = np.asarray(r_raw, dtype=np.float64)
+    if r_mat.shape != (3, 3):
+        raise ValueError("rotation_cam_from_imu must be a 3x3 matrix")
+    if not np.allclose(r_mat @ r_mat.T, np.eye(3), atol=1e-2) or abs(float(np.linalg.det(r_mat)) - 1.0) > 1e-2:
+        raise ValueError("rotation_cam_from_imu must be a proper orthogonal rotation matrix")
+
+    return {
+        "orientation_convention": conv,
+        "rotation_cam_from_imu": r_mat,
+        "time_offset_sec": float(data.get("time_offset_sec", 0.0)),
+    }
+
+
+def fuse_imu_orientation_priors(
+    poses: Dict[Any, np.ndarray],
+    imu_csv_path: Path,
+    extrinsics_path: Optional[Path],
+    frame_times: Dict[Any, float],
+) -> Dict[str, Any]:
+    """Validate and fuse calibrated IMU quaternion orientation priors against SfM poses.
+
+    Strictly returns a blocked status when calibrated extrinsics are missing or invalid.
+    When valid extrinsics and quaternion IMU rows (`timestamp`/`timestamp_utc`, `qw`, `qx`,
+    `qy`, `qz`) are present, computes time-synchronized orientation residuals (degrees)
+    between visual camera rotations and rotated IMU orientations.
+    """
+    from datetime import datetime
+
+    from scipy.spatial.transform import Rotation
+
+    from .time_sync import quaternion_slerp
+
+    if extrinsics_path is None or not Path(extrinsics_path).exists():
+        return {
+            "status": FusionStatus.BLOCKED_EXTRINSIC_MISSING.value,
+            "reason": "Calibrated imu_camera_extrinsics.json not provided.",
+            "matched_frames": 0,
+        }
+    if not Path(imu_csv_path).exists():
+        return {
+            "status": FusionStatus.MISSING_DATA.value,
+            "reason": "imu.csv not found.",
+            "matched_frames": 0,
+        }
+
+    try:
+        ext = load_imu_camera_extrinsics(Path(extrinsics_path))
+    except Exception as exc:
+        return {
+            "status": FusionStatus.BLOCKED_FRAME_UNKNOWN.value,
+            "reason": f"Invalid IMU extrinsics: {exc}",
+            "matched_frames": 0,
+        }
+
+    imu_times: List[float] = []
+    imu_quats: List[np.ndarray] = []
+    with Path(imu_csv_path).open(encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        fields = set(reader.fieldnames or [])
+        ts_col = "timestamp_utc" if "timestamp_utc" in fields else ("timestamp" if "timestamp" in fields else None)
+        if ts_col is None or not {"qw", "qx", "qy", "qz"}.issubset(fields):
+            return {
+                "status": FusionStatus.MISSING_DATA.value,
+                "reason": "imu.csv requires timestamp/timestamp_utc and quaternion columns (qw, qx, qy, qz).",
+                "matched_frames": 0,
+            }
+        for row in reader:
+            raw_ts = str(row[ts_col]).replace("Z", "+00:00")
+            try:
+                t_val = datetime.fromisoformat(raw_ts).timestamp()
+            except ValueError:
+                t_val = float(raw_ts)
+            q = np.array([float(row["qw"]), float(row["qx"]), float(row["qy"]), float(row["qz"])], dtype=np.float64)
+            q_norm = float(np.linalg.norm(q))
+            if q_norm > 1e-8:
+                imu_times.append(t_val + ext["time_offset_sec"])
+                imu_quats.append(q / q_norm)
+
+    if len(imu_times) < 2:
+        return {
+            "status": FusionStatus.MISSING_DATA.value,
+            "reason": "At least 2 valid quaternion IMU samples are required.",
+            "matched_frames": 0,
+        }
+
+    order = np.argsort(imu_times)
+    t_arr = np.asarray(imu_times, dtype=np.float64)[order]
+    q_arr = np.asarray(imu_quats, dtype=np.float64)[order]
+    r_cam_from_imu = ext["rotation_cam_from_imu"]
+
+    residuals_deg: List[float] = []
+    for idx, pose in poses.items():
+        if idx not in frame_times:
+            continue
+        t_cam = float(frame_times[idx])
+        if t_cam < t_arr[0] or t_cam > t_arr[-1]:
+            continue
+        pos = int(np.searchsorted(t_arr, t_cam, side="right")) - 1
+        pos = max(0, min(pos, len(t_arr) - 2))
+        dt = t_arr[pos + 1] - t_arr[pos]
+        alpha = float(np.clip((t_cam - t_arr[pos]) / dt, 0.0, 1.0)) if dt > 1e-9 else 0.0
+        q_interp = quaternion_slerp(q_arr[pos], q_arr[pos + 1], alpha)
+        # quaternion_slerp uses [w, x, y, z]; scipy expects [x, y, z, w].
+        r_imu = Rotation.from_quat([q_interp[1], q_interp[2], q_interp[3], q_interp[0]]).as_matrix()
+        r_imu_cam = r_cam_from_imu @ r_imu
+        r_vis = np.asarray(pose, dtype=np.float64)[:3, :3]
+        r_delta = r_vis @ r_imu_cam.T
+        trace = float(np.clip((np.trace(r_delta) - 1.0) * 0.5, -1.0, 1.0))
+        residuals_deg.append(float(np.degrees(np.arccos(trace))))
+
+    if not residuals_deg:
+        return {
+            "status": FusionStatus.DEGRADED.value,
+            "reason": "No overlapping timestamps between camera frames and IMU samples.",
+            "matched_frames": 0,
+        }
+
+    return {
+        "status": FusionStatus.ACTIVE.value,
+        "orientation_convention": ext["orientation_convention"],
+        "time_offset_sec": ext["time_offset_sec"],
+        "matched_frames": len(residuals_deg),
+        "median_residual_deg": round(float(np.median(residuals_deg)), 3),
+        "p90_residual_deg": round(float(np.percentile(residuals_deg, 90.0)), 3),
+    }
+
+
 def align_trajectories_umeyama(
     src: np.ndarray, dst: np.ndarray, weights: np.ndarray
 ) -> Tuple[np.ndarray, np.ndarray, float]:

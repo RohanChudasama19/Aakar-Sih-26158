@@ -111,6 +111,56 @@ def generate_cameras_json(poses: dict, out_dir: Path) -> dict[str, Any]:
     }
 
 
+def generate_fast_preview(
+    out_dir: Path,
+    reconstruction: dict[str, Any],
+    geo: dict[str, Any],
+    elapsed_sec: float,
+) -> dict[str, Any]:
+    """Export an early sparse-cloud + camera preview package before dense MVS runs."""
+    out_dir = Path(out_dir)
+    preview_dir = out_dir / "preview"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+
+    points = np.asarray(reconstruction.get("points", np.empty((0, 3))), dtype=np.float32)
+    colors = np.asarray(reconstruction.get("colors", np.empty((0, 3))), dtype=np.uint8)
+    poses = reconstruction.get("poses") or {}
+
+    if len(points) == 0:
+        payload: dict[str, Any] = {
+            "ready": False,
+            "reason": "No sparse points available for preview.",
+            "elapsed_sec": round(float(elapsed_sec), 3),
+        }
+        (preview_dir / "preview_status.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return payload
+
+    rgb = colors[:, :3] if colors.ndim == 2 and colors.shape[1] >= 3 else np.full((len(points), 3), 200, dtype=np.uint8)
+    ply_path = preview_dir / "sparse_preview.ply"
+    trimesh.points.PointCloud(points, colors=rgb).export(ply_path)
+
+    centers = []
+    for pose in poses.values():
+        mat = np.asarray(pose, dtype=np.float64)
+        if mat.shape == (3, 4):
+            centers.append((-mat[:, :3].T @ mat[:, 3]).tolist())
+    cams_path = preview_dir / "cameras.json"
+    cams_path.write_text(json.dumps({"count": len(centers), "centers": centers}), encoding="utf-8")
+
+    payload = {
+        "ready": True,
+        "elapsed_sec": round(float(elapsed_sec), 3),
+        "point_count": int(len(points)),
+        "camera_count": int(len(centers)),
+        "metric_state": geo.get("metric_state", "RELATIVE"),
+        "leveled_z_up": bool(geo.get("leveled_z_up", False)),
+        "sparse_preview_path": ply_path.relative_to(out_dir).as_posix(),
+        "cameras_path": cams_path.relative_to(out_dir).as_posix(),
+    }
+    (preview_dir / "preview_status.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return payload
+
+
 def generate_dense_display_ply(
     points: np.ndarray,
     colors: np.ndarray,

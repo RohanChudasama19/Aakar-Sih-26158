@@ -231,6 +231,7 @@ async def submit(
     max_frames: int = Form(180),
     options: str | None = Form(None),
     imu: UploadFile | None = File(None),
+    imu_extrinsics: UploadFile | None = File(None),
     barometer: UploadFile | None = File(None),
     intrinsics: UploadFile | None = File(None),
     rtk: UploadFile | None = File(None),
@@ -295,6 +296,9 @@ async def submit(
                     opts["profile"] = parsed_opts["profile"]
                 if isinstance(parsed_opts.get("description"), str):
                     opts["description"] = parsed_opts["description"]
+                for flag in ("enable_sky_masking", "auto_level_relative", "prune_floaters", "fast_preview"):
+                    if isinstance(parsed_opts.get(flag), bool):
+                        opts[flag] = parsed_opts[flag]
         except Exception:
             pass
     remaining = MAX_UPLOAD_BYTES
@@ -304,6 +308,7 @@ async def submit(
             (gps, "gps.csv"),
             (flight, "flight.json"),
             (imu, "imu.csv"),
+            (imu_extrinsics, "imu_camera_extrinsics.json"),
             (barometer, "barometer.csv"),
             (intrinsics, "intrinsics.json"),
             (rtk, "rtk.csv"),
@@ -866,15 +871,21 @@ def get_job_representations(jid: str, data: dict):
     conf_va = _va("confidence")
     conf_fi = file_info("mesh/confidence_mesh.ply")
     conf_summary_fi = file_info("mesh/surface_support_summary.json")
+    conf_summary_data: dict = {}
+    if conf_va.get("supported_face_ratio") is None and conf_summary_fi["available"]:
+        try:
+            conf_summary_data = json.loads((out / "mesh/surface_support_summary.json").read_text(encoding="utf-8"))
+        except Exception:
+            conf_summary_data = {}
     conf_rep = {
         "available": conf_fi["available"],
         "url": conf_fi.get("url"),
         "format": "PLY",
         "bytes": conf_fi.get("bytes"),
         "summary_url": conf_summary_fi.get("url"),
-        "supported_face_ratio": conf_va.get("supported_face_ratio"),
-        "weak_face_ratio": conf_va.get("weak_face_ratio"),
-        "unobserved_face_ratio": conf_va.get("unobserved_face_ratio"),
+        "supported_face_ratio": conf_va.get("supported_face_ratio", conf_summary_data.get("supported_face_ratio")),
+        "weak_face_ratio": conf_va.get("weak_face_ratio", conf_summary_data.get("weak_face_ratio")),
+        "unobserved_face_ratio": conf_va.get("unobserved_face_ratio", conf_summary_data.get("unobserved_face_ratio")),
         "palette": {
             "SUPPORTED": "#22C55E",
             "WEAK": "#EAB308",
