@@ -287,7 +287,7 @@ def polish_texture_atlas(
         scale = float(max_dim) / float(cur_max)
         new_w = max(1, int(round(out.shape[1] * scale)))
         new_h = max(1, int(round(out.shape[0] * scale)))
-        out = cv2.resize(out, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        out = np.asarray(cv2.resize(out, (new_w, new_h), interpolation=cv2.INTER_AREA), dtype=np.uint8)
 
     stats = {
         "valid_texel_fraction": round(float(np.mean(valid_mask)), 4),
