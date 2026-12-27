@@ -76,6 +76,8 @@ It implements robust **readiness validation**, **Structure-from-Motion (SfM)**, 
 | **St. Lambertus v2 (700-frame +Z leveled)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 3,929,739 | 441,449 | `8192×5344` | `CONNECTED_SURFACE_ESTIMATE` |
 | **St. Lambertus v3 (sky-cleaned + floater-pruned)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 3,929,739 | 419,722 | `8192×5344` | `CONNECTED_SURFACE_ESTIMATE` |
 | **St. Lambertus T4 (Colab T4 1920px sky-masked)** | `RELATIVE` | 415/700 | 57,302 | 0.593 | 2,460,853 | 331,886 | `8192×5166` | `CONNECTED_SURFACE_ESTIMATE` |
+| **Residential Neighborhood v1 (1080p Delaunay)** | `RELATIVE` | 138/138 | 43,271 | 0.444 | 5,377,123 | 2,516,546 | `16384×4180` | `CONNECTED_SURFACE_ESTIMATE` *(24.7% overlap)* |
+| **Residential Neighborhood v3 (`DSM_2.5D` • 1920p)** | `RELATIVE` | 138/138 | 43,271 | 0.444 | 5,377,123 | 888,038 | `8192×3902` | `CONNECTED_SURFACE_ESTIMATE` *(0.0% overlap)* |
 
 *Built-in pipeline quality upgrades:*
 * **Overcast sky masking (`enable_sky_masking`):** Connected-to-top flat sky masking preserving bright facades and intersecting existing dynamic masks.

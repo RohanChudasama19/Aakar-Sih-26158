@@ -445,7 +445,18 @@ def reconstruct_surface(points, colors, cameras, max_points=150000, options=None
             return mesh, report
 
     default_backend = "COLMAP_DELAUNAY" if options.get("dense_workspace") else "OPEN3D_POISSON"
-    backend = options.get("backend", default_backend)
+    backend = options.get("backend", options.get("surface_mode", default_backend))
+    if backend == "DSM_2.5D":
+        from .dsm_surface import build_dsm_surface_mesh
+
+        mesh, report = build_dsm_surface_mesh(
+            xyz,
+            rgb,
+            grid_res=int(options.get("dsm_grid_res", 760)),
+            height_percentile=float(options.get("dsm_height_percentile", 80.0)),
+            max_gap_cells=int(options.get("dsm_max_gap_cells", 4)),
+        )
+        return mesh, report
     if backend == "OPEN3D_POISSON":
         runner = Open3DPoissonMeshBackend()
     else:

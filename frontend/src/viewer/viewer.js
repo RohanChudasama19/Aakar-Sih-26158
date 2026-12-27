@@ -414,7 +414,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
         const converted = mats.map(m => {
           if (m.map) {
             m.map.colorSpace = THREE.SRGBColorSpace;
-            m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
             m.map.minFilter = THREE.LinearMipmapLinearFilter;
             m.map.magFilter = THREE.LinearFilter;
             m.map.needsUpdate = true;
