@@ -11,6 +11,14 @@ import numpy as np
 from .profiles import FAST_QUALITY_V1
 
 
+def _is_valid_bin_map(path: Path, min_bytes: int = 100_000) -> bool:
+    """Return True if a COLMAP depth/normal .bin map exists and is not truncated."""
+    try:
+        return path.is_file() and path.stat().st_size >= min_bytes
+    except OSError:
+        return False
+
+
 class DenseBackend(ABC):
     @abstractmethod
     def run(
@@ -236,14 +244,14 @@ class ColmapPatchMatchBackend(DenseBackend):
                 with open(dense_dir / "pm_photo_log.txt", "w") as f:
                     f.write(r_pm_photo.stdout + "\n" + r_pm_photo.stderr)
 
-                # Verify Photometric Output (tolerate isolated skipped frames that lacked source overlap)
+                # Verify Photometric Output (size check catches 0-byte/truncated maps before Pass 2 or fusion)
                 depth_dir = stereo_dir / "depth_maps"
                 normal_dir = stereo_dir / "normal_maps"
                 valid_photo_refs = [
                     img
                     for img in ref_images
-                    if (depth_dir / f"{img}.photometric.bin").exists()
-                    and (normal_dir / f"{img}.photometric.bin").exists()
+                    if _is_valid_bin_map(depth_dir / f"{img}.photometric.bin")
+                    and _is_valid_bin_map(normal_dir / f"{img}.photometric.bin")
                 ]
                 min_valid_refs = max(3, int(len(ref_images) * 0.7))
                 if len(valid_photo_refs) < min_valid_refs:
@@ -386,12 +394,12 @@ class ColmapPatchMatchBackend(DenseBackend):
                     with open(dense_dir / "pm_geom_log.txt", "w") as f:
                         f.write(r_pm_geom.stdout + "\n" + r_pm_geom.stderr)
 
-                    # Verify Geometric Output (tolerate isolated skipped frames)
+                    # Verify Geometric Output (size check catches 0-byte/truncated maps)
                     valid_geom_refs = [
                         img
                         for img in ref_images
-                        if (depth_dir / f"{img}.geometric.bin").exists()
-                        and (normal_dir / f"{img}.geometric.bin").exists()
+                        if _is_valid_bin_map(depth_dir / f"{img}.geometric.bin")
+                        and _is_valid_bin_map(normal_dir / f"{img}.geometric.bin")
                     ]
                     if len(valid_geom_refs) < max(3, int(len(ref_images) * 0.7)):
                         raise RuntimeError(
@@ -461,6 +469,14 @@ class ColmapPatchMatchBackend(DenseBackend):
                         pc = trimesh.load(str(fused_ply))
                         points = np.array(pc.vertices)
                         colors = np.array(pc.visual.vertex_colors[:, :3])
+
+                    # Collapse noisy double-stacked points when fusing photometric-only or oversized clouds.
+                    if options.get("dedup_dense_points", True) and (
+                        input_type == "photometric" or len(points) > 2_500_000
+                    ):
+                        from .dsm_surface import deduplicate_overlapping_points
+
+                        points, colors, _ = deduplicate_overlapping_points(points, colors)
 
                     t_fusion = round(time.monotonic() - t_f0, 1)
                     depth_maps = (

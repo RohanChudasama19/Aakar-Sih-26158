@@ -62,6 +62,64 @@ def deduplicate_overlapping_points(
     return out_pts, out_cols, stats
 
 
+def measure_mesh_overlap_and_normals(
+    mesh: trimesh.Trimesh,
+    *,
+    cell_fraction: float = 0.008,
+    z_spread_ratio: float = 0.11,
+) -> dict[str, Any]:
+    """Measure multi-layer XY overlap and inverted downward-face fractions on a mesh."""
+    if len(mesh.faces) == 0:
+        return {"overlap_pct": 0.0, "down_normals_pct": 0.0, "up_normals_pct": 0.0, "checked_cells": 0}
+
+    fn = mesh.face_normals
+    fc = mesh.triangles_center
+    down_pct = float(np.mean(fn[:, 2] < -0.2)) * 100.0
+    up_pct = float(np.mean(fn[:, 2] > 0.2)) * 100.0
+
+    x0, y0 = np.percentile(fc[:, :2], 2.0, axis=0)
+    x1, y1 = np.percentile(fc[:, :2], 98.0, axis=0)
+    z_lo, z_hi = np.percentile(fc[:, 2], [2.0, 98.0])
+    xy_span = max(1e-6, float(max(x1 - x0, y1 - y0)))
+    z_span = max(1e-6, float(z_hi - z_lo))
+    cell = max(1e-5, xy_span * cell_fraction)
+    spread_thresh = max(1e-4, z_span * z_spread_ratio)
+
+    in_b = (fc[:, 0] >= x0) & (fc[:, 0] <= x1) & (fc[:, 1] >= y0) & (fc[:, 1] <= y1)
+    c_in = fc[in_b]
+    if len(c_in) < 12:
+        return {
+            "overlap_pct": 0.0,
+            "down_normals_pct": round(down_pct, 2),
+            "up_normals_pct": round(up_pct, 2),
+            "checked_cells": 0,
+        }
+
+    gx = np.floor((c_in[:, 0] - x0) / cell).astype(np.int64)
+    gy = np.floor((c_in[:, 1] - y0) / cell).astype(np.int64)
+    keys = gx * 1_000_000 + gy
+    order = np.argsort(keys)
+    keys_s = keys[order]
+    zs_s = c_in[order, 2]
+    splits = np.flatnonzero(np.diff(keys_s)) + 1
+
+    multi_layer = 0
+    checked = 0
+    for cz in np.split(zs_s, splits):
+        if len(cz) >= 6:
+            checked += 1
+            if float(np.percentile(cz, 95.0) - np.percentile(cz, 5.0)) > spread_thresh:
+                multi_layer += 1
+
+    overlap_pct = (multi_layer / max(1, checked)) * 100.0
+    return {
+        "overlap_pct": round(overlap_pct, 2),
+        "down_normals_pct": round(down_pct, 2),
+        "up_normals_pct": round(up_pct, 2),
+        "checked_cells": checked,
+    }
+
+
 def build_dsm_surface_mesh(
     points: np.ndarray,
     colors: np.ndarray | None = None,

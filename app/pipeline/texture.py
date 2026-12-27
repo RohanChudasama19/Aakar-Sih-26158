@@ -248,6 +248,56 @@ class aakarTextureBackend(TextureBackend):
         return result
 
 
+def polish_texture_atlas(
+    tex_np: np.ndarray,
+    *,
+    max_seam_pad_px: int = 6,
+    neutral_rgb: tuple[int, int, int] = (132, 132, 136),
+    sharpen_amount: float = 0.35,
+    max_dim: int = 8192,
+) -> tuple[np.ndarray, dict]:
+    """Pad narrow UV chart seams cleanly without bleeding grass/sky onto unassigned walls.
+
+    Empty texels beyond `max_seam_pad_px` (including unassigned UV=(0,0) backfaces) are
+    filled with a clean neutral matte color instead of stretching neighboring lawns across
+    house walls. Applies gentle unsharp masking only on real texels and caps size at `max_dim`.
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    arr = np.asarray(tex_np, dtype=np.uint8)
+    valid_mask = np.any(arr > 8, axis=2)
+    out = arr.copy()
+
+    if np.any(valid_mask) and not np.all(valid_mask):
+        dists, indices = distance_transform_edt(~valid_mask, return_distances=True, return_indices=True)
+        seam_mask = (~valid_mask) & (dists <= float(max_seam_pad_px))
+        far_mask = (~valid_mask) & (dists > float(max_seam_pad_px))
+        out[seam_mask] = arr[indices[0][seam_mask], indices[1][seam_mask]]
+        out[far_mask] = np.array(neutral_rgb, dtype=np.uint8)
+    elif not np.any(valid_mask):
+        out[:] = np.array(neutral_rgb, dtype=np.uint8)
+
+    if sharpen_amount > 0.0 and np.any(valid_mask):
+        blur = cv2.GaussianBlur(out, (0, 0), sigmaX=1.0, sigmaY=1.0)
+        sharp = cv2.addWeighted(out, 1.0 + sharpen_amount, blur, -sharpen_amount, 0)
+        out[valid_mask] = sharp[valid_mask]
+
+    cur_max = max(out.shape[0], out.shape[1])
+    if max_dim > 0 and cur_max > max_dim:
+        scale = float(max_dim) / float(cur_max)
+        new_w = max(1, int(round(out.shape[1] * scale)))
+        new_h = max(1, int(round(out.shape[0] * scale)))
+        out = cv2.resize(out, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+    stats = {
+        "valid_texel_fraction": round(float(np.mean(valid_mask)), 4),
+        "max_seam_pad_px": int(max_seam_pad_px),
+        "sharpen_amount": float(sharpen_amount),
+        "final_resolution": f"{out.shape[1]}x{out.shape[0]}",
+    }
+    return out, stats
+
+
 class ColmapMeshTexturerBackend(TextureBackend):
     def run(self, mesh, geo, sfm, k, directory, options):
         import subprocess
@@ -275,11 +325,11 @@ class ColmapMeshTexturerBackend(TextureBackend):
                 "--output_path",
                 str(tex_dir),
                 "--MeshTextureMapping.min_cos_normal_angle",
-                str(options.get("min_cos_normal_angle", 0.20)),
+                str(options.get("min_cos_normal_angle", 0.22)),
                 "--MeshTextureMapping.min_visible_vertices",
                 "2",
                 "--MeshTextureMapping.view_selection_smoothing_iterations",
-                "3",
+                str(options.get("view_selection_smoothing_iterations", 6)),
                 "--MeshTextureMapping.apply_color_correction",
                 "1",
                 "--MeshTextureMapping.color_correction_regularization",
@@ -311,16 +361,15 @@ class ColmapMeshTexturerBackend(TextureBackend):
             if tex_img is None:
                 raise FileNotFoundError("COLMAP mesh_texturer texture.png missing")
 
-            # Fill every pure-black seam/untextured texel via nearest valid atlas pixel
-            # so minor UV interpolation seams or occluded leaves never render as black squares.
+            # Pad only narrow UV chart borders (prevents stretching lawns/sky onto unseen walls).
             tex_np = np.asarray(tex_img.convert("RGB"), dtype=np.uint8)
-            valid_mask = np.any(tex_np > 8, axis=2)
-            if np.any(valid_mask) and not np.all(valid_mask):
-                from scipy.ndimage import distance_transform_edt
-
-                _, indices = distance_transform_edt(~valid_mask, return_indices=True)
-                tex_np = tex_np[indices[0], indices[1]]
-                tex_img = Image.fromarray(tex_np)
+            tex_np, atlas_stats = polish_texture_atlas(
+                tex_np,
+                max_seam_pad_px=int(options.get("atlas_seam_pad_px", 6)),
+                sharpen_amount=float(options.get("atlas_sharpen_amount", 0.35)),
+                max_dim=int(options.get("atlas_max_dim", 8192)),
+            )
+            tex_img = Image.fromarray(tex_np, mode="RGB")
 
             pbr_mat = trimesh.visual.material.PBRMaterial(
                 baseColorTexture=tex_img,
@@ -336,6 +385,7 @@ class ColmapMeshTexturerBackend(TextureBackend):
                         loaded.metadata[key] = mesh.metadata[key]
             loaded.metadata["textured_face_fraction"] = 1.0
             loaded.metadata["atlas_resolution"] = f"{tex_img.width}x{tex_img.height}"
+            loaded.metadata["atlas_valid_fraction"] = atlas_stats["valid_texel_fraction"]
             loaded.metadata["seam_reduction_method"] = (
                 "COLMAP mesh_texturer (MRF view-selection smoothing + photometric color correction)"
             )

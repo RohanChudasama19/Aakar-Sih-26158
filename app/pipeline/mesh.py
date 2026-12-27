@@ -24,6 +24,33 @@ def build_mesh(points, colors, geo, sfm, k, directory, out_dir=None, options=Non
     if len(surface.faces) == 0:
         raise ValueError("Reconstructed surface is empty.")
 
+    # Automatic geometry gate: switch photometric-noisy Delaunay ghost sheets to clean DSM_2.5D.
+    if (
+        options.get("auto_dsm_fallback", True)
+        and report.get("mesh_backend") == "COLMAP_DELAUNAY"
+        and len(surface.faces) >= 5000
+    ):
+        from .dsm_surface import build_dsm_surface_mesh, measure_mesh_overlap_and_normals
+
+        gate = measure_mesh_overlap_and_normals(surface)
+        if gate["overlap_pct"] > 15.0 or gate["down_normals_pct"] > 10.0:
+            prev_sfm_path = surface.metadata.get("colmap_mesh_sfm_path")
+            dsm_mesh, dsm_report = build_dsm_surface_mesh(
+                local,
+                colors,
+                grid_res=int(options.get("dsm_grid_res", 760)),
+            )
+            if prev_sfm_path:
+                dsm_mesh.metadata["colmap_mesh_sfm_path"] = prev_sfm_path
+            dsm_report["geometry_gate"] = {
+                "triggered": True,
+                "reason": "Delaunay exceeded overlap or inverted-normal threshold",
+                "delaunay_metrics": gate,
+            }
+            surface, report = dsm_mesh, dsm_report
+        else:
+            report["geometry_gate"] = {"triggered": False, "delaunay_metrics": gate}
+
     mesh_raw = surface
     if out_dir is not None:
         mesh_raw.export(out_dir / "mesh_raw.ply")
