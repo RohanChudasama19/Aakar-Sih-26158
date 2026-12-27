@@ -13,6 +13,8 @@ const METRICS = [
 export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFaceIndex, measureCard }) => {
   const [activeMetric, setActiveMetric] = useState('ORIGINAL');
   const [opacity, setOpacity] = useState(0.8);
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitPos, setSplitPos] = useState(0.5);
   const [loading, setLoading] = useState(false);
   const [metadata, setMetadata] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -44,6 +46,12 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
       viewer.setHeatmapOpacity(activeMetric === 'ORIGINAL' ? 0.0 : opacity);
     }
   }, [opacity, viewer, activeMetric]);
+
+  useEffect(() => {
+    if (viewer && viewer.setHeatmapSplit) {
+      viewer.setHeatmapSplit(activeMetric !== 'ORIGINAL' && splitEnabled ? splitPos : -1.0);
+    }
+  }, [splitEnabled, splitPos, viewer, activeMetric]);
 
   useEffect(() => {
     async function loadHeatmap() {
@@ -105,6 +113,7 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
         console.log("Calling applyHeatmapColors with colors:", !!colors);
         viewer.applyHeatmapColors(colors);
         viewer.setHeatmapOpacity(opacity);
+        if (viewer.setHeatmapSplit) viewer.setHeatmapSplit(splitEnabled ? splitPos : -1.0);
         setMetadata(meta);
       } catch (err) {
         setErrorMsg(err.message);
@@ -218,6 +227,29 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
                     style={{ width: '60%' }}
                   />
                 </label>
+                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                  <span>
+                    <input
+                      type="checkbox"
+                      checked={splitEnabled}
+                      onChange={e => setSplitEnabled(e.target.checked)}
+                      style={{ marginRight: 6 }}
+                    />
+                    Compare Split
+                  </span>
+                  {splitEnabled && <span>{Math.round(splitPos * 100)}%</span>}
+                </label>
+                {splitEnabled && (
+                  <input
+                    type="range"
+                    min="0.05"
+                    max="0.95"
+                    step="0.01"
+                    value={splitPos}
+                    onChange={e => setSplitPos(parseFloat(e.target.value))}
+                    style={{ width: '100%', marginTop: 4 }}
+                  />
+                )}
               </div>
               
               <div style={{ marginTop: 12, borderTop: '1px solid #444', paddingTop: 8 }}>

@@ -77,12 +77,33 @@ const Exports = () => {
 
   return (
     <div className={styles.container}>
-      <header style={{ marginBottom: '24px' }}>
-        <h1 style={{ color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <FileArchive size={24} color="var(--accent-primary)" />
-          Export Center
-        </h1>
-        <p style={{ color: 'var(--text-secondary)' }}>Download reconstruction deliverables and scientific assets.</p>
+      <header style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+            <FileArchive size={24} color="var(--accent-primary)" />
+            Export Center
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', margin: '6px 0 0 0' }}>Download reconstruction deliverables and scientific assets.</p>
+        </div>
+        <a
+          href={`/api/jobs/${jobId}/report/printable`}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '10px 16px',
+            borderRadius: '8px',
+            backgroundColor: 'var(--accent-primary)',
+            color: 'white',
+            textDecoration: 'none',
+            fontWeight: 600,
+            fontSize: '13px',
+          }}
+        >
+          <Download size={15} /> Printable Report (PDF)
+        </a>
       </header>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>

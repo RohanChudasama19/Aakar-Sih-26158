@@ -44,6 +44,11 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
           window.resetView = () => viewer.resetView();
           window.viewerZoom = (dir) => viewer.zoom(dir);
           window.clearViewerMeasure = () => viewer.clear();
+          window.toggleFlightPath = (v) => viewer.toggleFlightPath(v);
+          window.setFlightPathPlaying = (p) => viewer.setFlightPathPlaying(p);
+          window.resetFlightPath = () => viewer.resetFlightPath();
+          window.getFlightPathState = () => viewer.getFlightPathState();
+          window.getElevationProfile = (p1, p2, steps) => viewer.getElevationProfile(p1, p2, steps);
           viewer.loadMode(activeLayer);
           viewer.setMode(activeTool);
         }
@@ -60,6 +65,11 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
       delete window.resetView;
       delete window.viewerZoom;
       delete window.clearViewerMeasure;
+      delete window.toggleFlightPath;
+      delete window.setFlightPathPlaying;
+      delete window.resetFlightPath;
+      delete window.getFlightPathState;
+      delete window.getElevationProfile;
       delete window.setViewerJoystick;
       delete window.setViewerSpeed;
       if (viewerRef.current) {

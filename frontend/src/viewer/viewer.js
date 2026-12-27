@@ -25,6 +25,8 @@ import { CameraController } from './CameraController.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { computeMeasurement, formatMeasureSummary, formatSegmentBadge } from '../utils/measurements.js';
+import { buildArcLengthTable, interpolateAlongPath } from '../utils/flightPath.js';
+import { sampleElevationAlongSegment } from '../utils/elevationProfile.js';
 
 // ── Semantic class palette (mirrors semantic.py SEMANTIC_PALETTE) ──
 const SEMANTIC_PALETTE = {
@@ -110,6 +112,14 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   let currentMode = null;
   let disposed = false;
   let cameraSize = 10;           // used for marker scaling
+  let flightGroup = null;
+  let flightTable = null;
+  let flightMarker = null;
+  let flightVisible = false;
+  let flightPlaying = false;
+  let flightProgress = 0;
+  let lastFrameTime = performance.now();
+  const FLIGHT_DURATION_SEC = 10.0;
 
   // ── Overlay elements ──
   const loadingEl = _createOverlay(container, 'viewer-loading', '');
@@ -131,6 +141,14 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       renderer.setSize(container.clientWidth, container.clientHeight);
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
+      if (currentRepObject) {
+        const cw = Math.max(1, renderer.domElement.width);
+        currentRepObject.traverse(o => {
+          if (o.isMesh && o.material?.userData?.canvasWidth) {
+            o.material.userData.canvasWidth.value = cw;
+          }
+        });
+      }
     });
   });
   resizeObs.observe(container);
@@ -178,7 +196,10 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       options.onCanvasClick(hit);
     }
     if (measureMode === 'orbit' || measureMode === 'surface_area') return;
-    if ((measureMode === 'angle') && measurePoints.length >= 3) {
+    if (measureMode === 'angle' && measurePoints.length >= 3) {
+      measurePoints = [];
+    }
+    if (measureMode === 'profile' && measurePoints.length >= 2) {
       measurePoints = [];
     }
     measurePoints.push(hit.point.clone());
@@ -186,7 +207,18 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   });
 
   // Animation loop
-  renderer.setAnimationLoop(() => { camController.update(); renderer.render(scene, camera); });
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const dt = Math.min(0.1, Math.max(0, (now - lastFrameTime) / 1000));
+    lastFrameTime = now;
+    if (flightVisible && flightPlaying && flightTable && flightMarker) {
+      flightProgress = (flightProgress + dt / FLIGHT_DURATION_SEC) % 1.0;
+      const sample = interpolateAlongPath(flightTable, flightProgress);
+      if (sample) flightMarker.position.set(sample.position[0], sample.position[1], sample.position[2]);
+    }
+    camController.update();
+    renderer.render(scene, camera);
+  });
 
   // ── Internal helpers ──
 
@@ -787,8 +819,12 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
         if (!o.material.isHeatmapPatched) {
           const originalOnBeforeCompile = o.material.onBeforeCompile;
           o.material.userData.heatmapOpacity = { value: 0.0 };
+          o.material.userData.heatmapSplitX = { value: -1.0 };
+          o.material.userData.canvasWidth = { value: Math.max(1, renderer.domElement.width) };
           o.material.onBeforeCompile = (shader) => {
             shader.uniforms.heatmapOpacity = o.material.userData.heatmapOpacity;
+            shader.uniforms.heatmapSplitX = o.material.userData.heatmapSplitX;
+            shader.uniforms.canvasWidth = o.material.userData.canvasWidth;
             
             shader.vertexShader = `
               #ifdef USE_HEATMAP
@@ -802,19 +838,21 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
             
             shader.fragmentShader = `
               uniform float heatmapOpacity;
+              uniform float heatmapSplitX;
+              uniform float canvasWidth;
               #ifdef USE_HEATMAP
               varying vec3 vHeatmapColor;
               #endif
             ` + shader.fragmentShader.replace(
               '#include <dithering_fragment>',
-              `#include <dithering_fragment>\n#ifdef USE_HEATMAP\ngl_FragColor = mix(gl_FragColor, vec4(vHeatmapColor, gl_FragColor.a), heatmapOpacity);\n#endif`
+              `#include <dithering_fragment>\n#ifdef USE_HEATMAP\nfloat _hmMix = (heatmapSplitX >= 0.0) ? ((gl_FragCoord.x / max(canvasWidth, 1.0)) >= heatmapSplitX ? heatmapOpacity : 0.0) : heatmapOpacity;\ngl_FragColor = mix(gl_FragColor, vec4(vHeatmapColor, gl_FragColor.a), _hmMix);\n#endif`
             );
             
             if (originalOnBeforeCompile) originalOnBeforeCompile(shader);
           };
           
           o.material.customProgramCacheKey = function() {
-              return o.material.defines?.USE_HEATMAP !== undefined ? 'heatmap_patched_on_v3' : 'heatmap_patched_off_v3';
+              return o.material.defines?.USE_HEATMAP !== undefined ? 'heatmap_patched_on_v4' : 'heatmap_patched_off_v4';
           };
           o.material.isHeatmapPatched = true;
         }
@@ -844,6 +882,16 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       }
     });
   }
+  function setHeatmapSplit(splitX) {
+    if (!currentRepObject) return;
+    const cw = Math.max(1, renderer.domElement.width);
+    currentRepObject.traverse(o => {
+      if (o.isMesh && o.material && o.material.userData) {
+        if (o.material.userData.heatmapSplitX) o.material.userData.heatmapSplitX.value = splitX;
+        if (o.material.userData.canvasWidth) o.material.userData.canvasWidth.value = cw;
+      }
+    });
+  }
   function zoom(dir = 1) {
     const offset = camera.position.clone().sub(controls.target);
     const scale = dir > 0 ? 0.8 : 1.25;
@@ -851,8 +899,125 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     camera.position.copy(controls.target).add(offset);
     controls.update();
   }
+  function _disposeFlightPath() {
+    if (!flightGroup) return;
+    flightGroup.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(m => m.dispose());
+      }
+    });
+    scene.remove(flightGroup);
+    flightGroup = null;
+    flightMarker = null;
+  }
+
+  async function _ensureFlightPath() {
+    if (flightTable) return flightTable;
+    const url = reps.sparse?.cameras_url || `/api/jobs/${jid}/files/sparse/cameras.json`;
+    const buf = await fetchBuf(url);
+    const parsed = JSON.parse(new TextDecoder().decode(buf));
+    flightTable = buildArcLengthTable(parsed?.centers || []);
+    return flightTable;
+  }
+
+  function _buildFlightGroup(table) {
+    _disposeFlightPath();
+    if (!table || table.points.length === 0) return;
+    const group = new THREE.Group();
+    const positions = new Float32Array(table.points.flat());
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    if (table.points.length >= 2) {
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 });
+      group.add(new THREE.Line(geo.clone(), lineMat));
+    }
+    const ptsMat = new THREE.PointsMaterial({ color: 0xff8800, size: Math.max(cameraSize * 0.012, 0.03), sizeAttenuation: true });
+    group.add(new THREE.Points(geo, ptsMat));
+
+    const markerRadius = Math.max(cameraSize * 0.015, 0.04);
+    const markerGeo = new THREE.SphereGeometry(markerRadius, 14, 14);
+    const markerMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+    flightMarker = new THREE.Mesh(markerGeo, markerMat);
+    const init = interpolateAlongPath(table, flightProgress);
+    if (init) flightMarker.position.set(init.position[0], init.position[1], init.position[2]);
+    group.add(flightMarker);
+
+    flightGroup = group;
+    scene.add(flightGroup);
+  }
+
+  async function toggleFlightPath(forceVisible) {
+    const next = forceVisible !== undefined ? !!forceVisible : !flightVisible;
+    if (!next) {
+      flightVisible = false;
+      flightPlaying = false;
+      if (flightGroup) flightGroup.visible = false;
+      return getFlightPathState();
+    }
+    const table = await _ensureFlightPath();
+    if (!table || table.points.length < 2) {
+      measureLabel.textContent = 'No flight trajectory available for this mission';
+      return { available: false, visible: false, playing: false, cameraCount: table?.points?.length || 0, totalLength: 0 };
+    }
+    if (!flightGroup) _buildFlightGroup(table);
+    flightGroup.visible = true;
+    flightVisible = true;
+    return getFlightPathState();
+  }
+
+  function setFlightPathPlaying(playing) {
+    flightPlaying = !!playing && flightVisible && !!flightTable && flightTable.points.length >= 2;
+    return getFlightPathState();
+  }
+
+  function resetFlightPath() {
+    flightProgress = 0;
+    if (flightTable && flightMarker) {
+      const sample = interpolateAlongPath(flightTable, 0);
+      if (sample) flightMarker.position.set(sample.position[0], sample.position[1], sample.position[2]);
+    }
+    return getFlightPathState();
+  }
+
+  function getFlightPathState() {
+    return {
+      available: !!(flightTable && flightTable.points.length >= 2),
+      visible: flightVisible,
+      playing: flightPlaying,
+      progress: flightProgress,
+      cameraCount: flightTable?.points?.length || 0,
+      totalLength: flightTable?.totalLength || 0,
+    };
+  }
+
+  function getElevationProfile(p1, p2, steps = 40) {
+    if (!currentRepObject || !p1 || !p2) {
+      return sampleElevationAlongSegment(null, null, () => NaN, steps);
+    }
+    const box = new THREE.Box3().setFromObject(currentRepObject);
+    const startZ = Number.isFinite(box.max.z) ? box.max.z + Math.max(cameraSize, 10) : 1000;
+    const rc = new THREE.Raycaster();
+    const dir = new THREE.Vector3(0, 0, -1);
+    const origin = new THREE.Vector3();
+    return sampleElevationAlongSegment(
+      p1,
+      p2,
+      (x, y) => {
+        origin.set(x, y, startZ);
+        rc.set(origin, dir);
+        const hits = rc.intersectObject(currentRepObject, true);
+        return hits.length > 0 ? hits[0].point.z : NaN;
+      },
+      steps
+    );
+  }
+
   function dispose() {
     disposed = true;
+    _disposeFlightPath();
     if (renderer) {
       renderer.dispose();
       renderer.domElement?.remove();
@@ -860,7 +1025,23 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     if (controls) controls.dispose();
     if (camController) camController.dispose();
   }
-  return { loadMode, setMode, clear: _clearMeasure, wireframe, resetView, zoom, applyHeatmapColors, setHeatmapOpacity, dispose };
+  return {
+    loadMode,
+    setMode,
+    clear: _clearMeasure,
+    wireframe,
+    resetView,
+    zoom,
+    applyHeatmapColors,
+    setHeatmapOpacity,
+    setHeatmapSplit,
+    toggleFlightPath,
+    setFlightPathPlaying,
+    resetFlightPath,
+    getFlightPathState,
+    getElevationProfile,
+    dispose,
+  };
 }
 
 

@@ -4,14 +4,45 @@ import {
   Ruler, Navigation, SplitSquareVertical, Navigation2, Square, X,
   MapPin, Layers, Share2, Expand, Shrink, LocateFixed, PersonStanding, 
   Plane, ChevronUp, ChevronDown, ChevronLeft, ChevronRight,
-  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Compass, Trash2
+  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Compass, Trash2, Route, Play, Pause, RotateCcw, TrendingUp, Cuboid
 } from 'lucide-react';
 import { AAKARViewer } from '../components/viewer/AAKARViewer';
 import { computeMeasurement } from '../utils/measurements';
+import { computeStructureHeightAndVolume } from '../utils/elevationProfile';
 import styles from './Workspace.module.css';
 import { fetchJob } from '../api/jobs';
 
-const ANALYSIS_TOOLS = new Set(['distance', 'horizontal', 'vertical', 'angle', 'xyz', 'area']);
+const ANALYSIS_TOOLS = new Set(['distance', 'horizontal', 'vertical', 'angle', 'xyz', 'area', 'profile', 'volume']);
+
+function ElevationProfileChart({ profile, unit }) {
+  if (!profile || !profile.samples || profile.samples.length < 2) {
+    return <div style={{ fontSize: '12px', color: '#94a3b8' }}>No surface elevation hits along segment.</div>;
+  }
+  const W = 260;
+  const H = 96;
+  const pad = 8;
+  const dSpan = Math.max(1e-6, profile.totalHorizontal);
+  const zSpan = Math.max(1e-6, profile.relief);
+  const pts = profile.samples.map(s => {
+    const x = pad + (s.d / dSpan) * (W - pad * 2);
+    const y = H - pad - ((s.z - profile.minZ) / zSpan) * (H - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const areaPts = `${pad},${H - pad} ${pts.join(' ')} ${W - pad},${H - pad}`;
+  return (
+    <div style={{ marginTop: '8px' }}>
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ background: 'rgba(15,23,30,0.65)', borderRadius: '6px', border: '1px solid rgba(148,163,184,0.2)' }}>
+        <polygon points={areaPts} fill="rgba(34,211,238,0.18)" />
+        <polyline points={pts.join(' ')} fill="none" stroke="#22d3ee" strokeWidth="2" />
+      </svg>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
+        <span>Min: {profile.minZ.toFixed(2)} {unit}</span>
+        <span>Relief: {profile.relief.toFixed(2)} {unit}</span>
+        <span>Max: {profile.maxZ.toFixed(2)} {unit}</span>
+      </div>
+    </div>
+  );
+}
 
 const Workspace = () => {
   const { jobId } = useParams();
@@ -23,6 +54,9 @@ const Workspace = () => {
   const [showNav, setShowNav] = useState(false);
   const [wireframe, setWireframe] = useState(false);
   const [measureResult, setMeasureResult] = useState(null);
+  const [flightState, setFlightState] = useState(null);
+  const [elevationProfile, setElevationProfile] = useState(null);
+  const [volumeEstimate, setVolumeEstimate] = useState(null);
 
   const metric = mission?.report?.metric_state || 'RELATIVE';
   const metricSafe = metric !== 'RELATIVE';
@@ -30,14 +64,30 @@ const Workspace = () => {
   const handleMeasureUpdate = useCallback((points, mode, result) => {
     if (!mode || mode === 'orbit') {
       setMeasureResult(null);
+      setElevationProfile(null);
+      setVolumeEstimate(null);
       return;
     }
-    setMeasureResult(result || computeMeasurement(points, mode, metricSafe));
+    const computed = result || computeMeasurement(points, mode, metricSafe);
+    setMeasureResult(computed);
+    if (mode === 'profile' && computed.count >= 2 && window.getElevationProfile) {
+      const n = computed.points.length;
+      setElevationProfile(window.getElevationProfile(computed.points[n - 2], computed.points[n - 1], 48));
+    } else if (mode !== 'profile') {
+      setElevationProfile(null);
+    }
+    if (mode === 'volume' && computed.count >= 2) {
+      setVolumeEstimate(computeStructureHeightAndVolume(computed.points));
+    } else if (mode !== 'volume') {
+      setVolumeEstimate(null);
+    }
   }, [metricSafe]);
 
   const handleClearMeasure = () => {
     if (window.clearViewerMeasure) window.clearViewerMeasure();
     setMeasureResult(null);
+    setElevationProfile(null);
+    setVolumeEstimate(null);
   };
 
   useEffect(() => {
@@ -80,6 +130,26 @@ const Workspace = () => {
     if (window.resetView) window.resetView(); 
   };
 
+  const handleToggleFlightPath = async () => {
+    if (!window.toggleFlightPath) return;
+    try {
+      const next = await window.toggleFlightPath();
+      setFlightState(next);
+    } catch (err) {
+      console.error('Flight path overlay error:', err);
+    }
+  };
+
+  const handleFlightPlayPause = () => {
+    if (!window.setFlightPathPlaying || !flightState) return;
+    setFlightState(window.setFlightPathPlaying(!flightState.playing));
+  };
+
+  const handleFlightReset = () => {
+    if (!window.resetFlightPath) return;
+    setFlightState(window.resetFlightPath());
+  };
+
   const measureCard = ANALYSIS_TOOLS.has(activeTool) ? (
     <div className={styles.measureOverlay}>
       <div className={styles.measureHeader}>
@@ -90,6 +160,8 @@ const Workspace = () => {
           {activeTool === 'angle' && 'Angle Measurement'}
           {activeTool === 'xyz' && 'XYZ Coordinates'}
           {activeTool === 'area' && 'Polygon Area'}
+          {activeTool === 'profile' && 'Elevation Profile'}
+          {activeTool === 'volume' && 'Height & Volume'}
         </span>
         <button onClick={handleClearMeasure} title="Clear">Clear</button>
       </div>
@@ -99,7 +171,11 @@ const Workspace = () => {
             ? 'Click 2 points for slope & bearing, or 3 points for included corner angle.'
             : activeTool === 'area'
               ? 'Click 3+ corners around a surface polygon.'
-              : 'Click 2 points on the model to measure distance and angle.'}
+              : activeTool === 'profile'
+                ? 'Click 2 points (A → B) to plot the elevation cross-section profile.'
+                : activeTool === 'volume'
+                  ? 'Click 2 points for height (ΔZ), or 3+ footprint corners for area & volume.'
+                  : 'Click 2 points on the model to measure distance and angle.'}
         </div>
       ) : measureResult.count === 1 ? (
         <div className={styles.measureRows}>
@@ -177,6 +253,29 @@ const Workspace = () => {
               </div>
             </>
           )}
+          {activeTool === 'profile' && elevationProfile && (
+            <ElevationProfileChart profile={elevationProfile} unit={measureResult.unit} />
+          )}
+          {activeTool === 'volume' && volumeEstimate?.valid && (
+            <>
+              <div className={styles.measureRow}>
+                <span>Height (ΔZ)</span>
+                <strong>{volumeEstimate.height.toFixed(2)} {measureResult.unit}</strong>
+              </div>
+              {volumeEstimate.footprintArea > 0 && (
+                <>
+                  <div className={styles.measureRow}>
+                    <span>Footprint Area</span>
+                    <strong>{volumeEstimate.footprintArea.toFixed(2)} {measureResult.areaUnit}</strong>
+                  </div>
+                  <div className={styles.measureRow}>
+                    <span>Est. Volume</span>
+                    <strong>{volumeEstimate.volume.toFixed(2)} {metricSafe ? 'm³' : 'units³'}</strong>
+                  </div>
+                </>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
@@ -212,6 +311,8 @@ const Workspace = () => {
              <button className={`${styles.toolBtn} ${activeTool === 'angle' ? styles.active : ''}`} onClick={() => setActiveTool('angle')} title="Angle (2-pt Slope / 3-pt Corner)"><Compass size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'xyz' ? styles.active : ''}`} onClick={() => setActiveTool('xyz')} title="XYZ Coordinates"><Navigation2 size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'area' ? styles.active : ''}`} onClick={() => setActiveTool('area')} title="Surface Area"><Square size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeTool === 'profile' ? styles.active : ''}`} onClick={() => setActiveTool('profile')} title="Elevation Cross-Section Profile (A→B)"><TrendingUp size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeTool === 'volume' ? styles.active : ''}`} onClick={() => setActiveTool('volume')} title="Building Height & Volume Estimate"><Cuboid size={16} /></button>
              {ANALYSIS_TOOLS.has(activeTool) && (
                <button className={styles.toolBtn} onClick={handleClearMeasure} title="Clear Measurements"><Trash2 size={16} /></button>
              )}
@@ -232,6 +333,7 @@ const Workspace = () => {
              <span className={styles.toolGroupLabel}>ACTIONS</span>
              <button className={styles.toolBtn} onClick={() => { if(window.viewerZoom) window.viewerZoom(1); }} title="Zoom In"><Expand size={16} /></button>
              <button className={styles.toolBtn} onClick={() => { if(window.viewerZoom) window.viewerZoom(-1); }} title="Zoom Out"><Shrink size={16} /></button>
+             <button className={`${styles.toolBtn} ${flightState?.visible ? styles.active : ''}`} onClick={handleToggleFlightPath} title="Drone Flight Path"><Route size={16} /></button>
              <button className={styles.toolBtn} onClick={() => { resetCam(); }} title="Reset / Fit Model"><LocateFixed size={16} /></button>
            </div>
         </div>
@@ -247,6 +349,52 @@ const Workspace = () => {
             />
           ) : (
              <div className={styles.viewportMockup}>Processing...</div>
+          )}
+
+          {flightState?.visible && (
+            <div style={{
+              position: 'absolute',
+              top: '14px',
+              left: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              background: 'rgba(15, 23, 30, 0.88)',
+              border: '1px solid rgba(34, 211, 238, 0.45)',
+              color: '#e2e8f0',
+              fontSize: '12px',
+              zIndex: 12,
+            }}>
+              <Route size={14} color="#22d3ee" />
+              <span>{flightState.cameraCount} cams • {flightState.totalLength.toFixed(1)} {metricSafe ? 'm' : 'units'}</span>
+              <button
+                type="button"
+                onClick={handleFlightPlayPause}
+                title={flightState.playing ? 'Pause' : 'Play'}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#0891b2', border: 'none', color: 'white', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
+              >
+                {flightState.playing ? <Pause size={12} /> : <Play size={12} />}
+                {flightState.playing ? 'Pause' : 'Replay'}
+              </button>
+              <button
+                type="button"
+                onClick={handleFlightReset}
+                title="Restart Flight Path"
+                style={{ display: 'inline-flex', background: 'transparent', border: '1px solid rgba(148,163,184,0.4)', color: '#e2e8f0', borderRadius: '4px', padding: '4px', cursor: 'pointer' }}
+              >
+                <RotateCcw size={12} />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFlightPath}
+                title="Hide Flight Path"
+                style={{ display: 'inline-flex', background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }}
+              >
+                <X size={14} />
+              </button>
+            </div>
           )}
 
           {/* Nav Overlay */}

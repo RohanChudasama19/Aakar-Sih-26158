@@ -780,6 +780,33 @@ def job_preview_file(jid: str, filename: str):
     return FileResponse(p, filename=p.name)
 
 
+@app.get("/api/jobs/{jid}/report/printable")
+def printable_report(jid: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    data = get_job(jid, include_reps=False)
+    out = (DATA / jid / "work" / "outputs").resolve()
+    manifest = None
+    manifest_path = out / "manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = None
+    coverage = None
+    cov_path = out / "mesh" / "surface_support_summary.json"
+    if cov_path.is_file():
+        try:
+            coverage = json.loads(cov_path.read_text(encoding="utf-8"))
+        except Exception:
+            coverage = None
+    from fastapi.responses import HTMLResponse
+
+    from .pipeline.mission_report_html import render_printable_report_html
+
+    return HTMLResponse(content=render_printable_report_html(jid, data, manifest=manifest, coverage=coverage))
+
+
 @app.get("/api/jobs/{jid}/representations")
 def representations(jid: str):
     return get_job_representations(jid, get_job(jid, include_reps=False))
