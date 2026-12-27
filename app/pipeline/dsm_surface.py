@@ -52,13 +52,14 @@ def deduplicate_overlapping_points(
     out_pts /= counts[:, None]
     out_cols = np.clip(np.rint(out_cols / counts[:, None]), 0, 255).astype(np.uint8)
 
-    return out_pts, out_cols, {
+    stats: dict[str, Any] = {
         "applied": True,
         "voxel_size": float(voxel_size),
         "points_before": n_in,
         "points_after": n_out,
         "points_removed": n_in - n_out,
     }
+    return out_pts, out_cols, stats
 
 
 def build_dsm_surface_mesh(
