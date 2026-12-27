@@ -303,9 +303,10 @@ async def submit(
             pass
     remaining = MAX_UPLOAD_BYTES
     try:
+        gps_is_srt = bool(gps and (gps.filename or "").lower().endswith(".srt"))
         files = [
             (video, "video" + ext),
-            (gps, "gps.csv"),
+            (gps, "gps_raw.srt" if gps_is_srt else "gps.csv"),
             (flight, "flight.json"),
             (imu, "imu.csv"),
             (imu_extrinsics, "imu_camera_extrinsics.json"),
@@ -322,10 +323,27 @@ async def submit(
                 remaining -= await save(
                     upload,
                     inputs / filename,
-                    min(remaining, 10 * 1024**2) if filename.endswith((".csv", ".json")) else remaining,
+                    min(remaining, 10 * 1024**2) if filename.endswith((".csv", ".json", ".srt")) else remaining,
                 )
+        if gps_is_srt and (inputs / "gps_raw.srt").exists():
+            from .pipeline.telemetry_import import parse_dji_srt, write_gps_csv
+
+            write_gps_csv(parse_dji_srt(inputs / "gps_raw.srt"), inputs / "gps.csv")
+            opts["gps_source_format"] = "DJI_SRT"
         if (inputs / "gps.csv").exists():
-            telemetry(inputs / "gps.csv")
+            try:
+                telemetry(inputs / "gps.csv")
+            except ValueError as strict_exc:
+                # Only auto-normalize when the file uses known aliased headers (e.g. lat/lng/alt_m/ts).
+                if "requires core columns" not in str(strict_exc):
+                    raise
+                from .pipeline.telemetry_import import normalize_gps_csv
+
+                raw_gps = inputs / "gps_raw.csv"
+                shutil.copy2(inputs / "gps.csv", raw_gps)
+                normalize_gps_csv(raw_gps, inputs / "gps.csv")
+                opts["gps_source_format"] = "ALIASED_CSV_NORMALIZED"
+                telemetry(inputs / "gps.csv")
         if (inputs / "flight.json").exists():
             metadata(inputs / "flight.json")
         else:

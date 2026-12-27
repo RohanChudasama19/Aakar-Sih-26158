@@ -182,13 +182,13 @@ export default function NewMission() {
               <div className={styles.uploadGrid}>
                 <label className={`${styles.uploadArea} ${files.video ? styles.hasFile : ''}`}>
                   <h4>Drone Video *</h4>
-                  <p>{files.video ? files.video.name : 'MP4, MOV (max 8GB)'}</p>
-                  <input type="file" hidden accept="video/mp4,video/quicktime" onChange={e => setFiles({...files, video: e.target.files[0]})} />
+                  <p>{files.video ? files.video.name : 'MP4, MOV, AVI, MKV (max 8GB)'}</p>
+                  <input type="file" hidden accept="video/mp4,video/quicktime,.avi,.mkv" onChange={e => setFiles({...files, video: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.gps ? styles.hasFile : ''}`}>
                   <h4>GPS Telemetry (Optional)</h4>
-                  <p>{files.gps ? files.gps.name : 'CSV Format (needed for GeoTIFF/LAS)'}</p>
-                  <input type="file" hidden accept=".csv" onChange={e => setFiles({...files, gps: e.target.files[0]})} />
+                  <p>{files.gps ? files.gps.name : 'CSV or DJI .SRT (needed for GeoTIFF/LAS)'}</p>
+                  <input type="file" hidden accept=".csv,.srt" onChange={e => setFiles({...files, gps: e.target.files[0]})} />
                 </label>
                 <label className={`${styles.uploadArea} ${files.flight ? styles.hasFile : ''}`}>
                   <h4>Flight Metadata (Optional)</h4>
