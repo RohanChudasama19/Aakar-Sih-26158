@@ -59,9 +59,8 @@ def render_printable_report_html(
         cov_html = f"Supported {sup:.1f}% &bull; Weak {wk:.1f}% &bull; Unobserved {un:.1f}%"
 
     warnings_html = "".join(f"<li>{_esc(w)}</li>" for w in warnings) if warnings else "<li>No warnings recorded.</li>"
-    deliverables_rows = "".join(
-        f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>" for k, v in sorted(validation.items())
-    )
+    row_items = [f"<tr><td>{_esc(k)}</td><td>{_esc(v)}</td></tr>" for k, v in sorted(validation.items())]
+    deliverables_rows = "".join(row_items)
     if not deliverables_rows:
         deliverables_rows = '<tr><td colspan="2">No manifest verification entries recorded.</td></tr>'
 
