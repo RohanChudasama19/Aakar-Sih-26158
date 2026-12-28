@@ -4,9 +4,10 @@ import {
   Ruler, Navigation, SplitSquareVertical, Navigation2, Square, X,
   MapPin, Layers, Share2, Expand, Shrink, LocateFixed, PersonStanding, 
   Plane, ChevronUp, ChevronDown, ChevronLeft, ChevronRight,
-  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Compass, Trash2, Route, Play, Pause, RotateCcw, TrendingUp, Cuboid
+  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Compass, Trash2, Route, TrendingUp, Cuboid
 } from 'lucide-react';
 import { AAKARViewer } from '../components/viewer/AAKARViewer';
+import FlightPathHUD from '../components/viewer/FlightPathHUD';
 import { computeMeasurement } from '../utils/measurements';
 import { computeStructureHeightAndVolume } from '../utils/elevationProfile';
 import styles from './Workspace.module.css';
@@ -106,6 +107,45 @@ const Workspace = () => {
     loadMission();
   }, [jobId]);
 
+  const handleToggleFlightPath = useCallback(async () => {
+    if (!window.toggleFlightPath) return;
+    try {
+      const next = await window.toggleFlightPath();
+      setFlightState(next);
+    } catch (err) {
+      console.error('Flight path overlay error:', err);
+    }
+  }, []);
+
+  const handleFlightPlayPause = useCallback(() => {
+    if (!window.setFlightPathPlaying) return;
+    setFlightState((prev) => (prev ? window.setFlightPathPlaying(!prev.playing) : prev));
+  }, []);
+
+  const handleFlightReset = useCallback(() => {
+    if (!window.resetFlightPath) return;
+    setFlightState(window.resetFlightPath());
+  }, []);
+
+  const handleFlightScrub = useCallback((t01) => {
+    if (!window.setFlightPathProgress) return;
+    setFlightState(window.setFlightPathProgress(t01));
+  }, []);
+
+  const handleFlightSpeed = useCallback((mult) => {
+    if (!window.setFlightPathSpeed) return;
+    setFlightState(window.setFlightPathSpeed(mult));
+  }, []);
+
+  const handleFlightOptions = useCallback((opts) => {
+    if (!window.setFlightPathOptions) return;
+    setFlightState(window.setFlightPathOptions(opts));
+  }, []);
+
+  const handleFlightUpdate = useCallback((next) => {
+    setFlightState(next);
+  }, []);
+
   if (loading) return <div className={styles.container} style={{ padding: "24px" }}>Loading...</div>;
 
   if (!mission) {
@@ -128,26 +168,6 @@ const Workspace = () => {
   const resetCam = () => {
     setActiveTool('ORBIT');
     if (window.resetView) window.resetView(); 
-  };
-
-  const handleToggleFlightPath = async () => {
-    if (!window.toggleFlightPath) return;
-    try {
-      const next = await window.toggleFlightPath();
-      setFlightState(next);
-    } catch (err) {
-      console.error('Flight path overlay error:', err);
-    }
-  };
-
-  const handleFlightPlayPause = () => {
-    if (!window.setFlightPathPlaying || !flightState) return;
-    setFlightState(window.setFlightPathPlaying(!flightState.playing));
-  };
-
-  const handleFlightReset = () => {
-    if (!window.resetFlightPath) return;
-    setFlightState(window.resetFlightPath());
   };
 
   const measureCard = ANALYSIS_TOOLS.has(activeTool) ? (
@@ -346,55 +366,22 @@ const Workspace = () => {
               activeTool={activeTool}
               onMeasureUpdate={handleMeasureUpdate}
               measureCard={measureCard}
+              onFlightUpdate={handleFlightUpdate}
+              flightOverlay={
+                <FlightPathHUD
+                  flightState={flightState}
+                  metricSafe={metricSafe}
+                  onPlayPause={handleFlightPlayPause}
+                  onReset={handleFlightReset}
+                  onScrub={handleFlightScrub}
+                  onSpeedChange={handleFlightSpeed}
+                  onOptionsChange={handleFlightOptions}
+                  onClose={handleToggleFlightPath}
+                />
+              }
             />
           ) : (
              <div className={styles.viewportMockup}>Processing...</div>
-          )}
-
-          {flightState?.visible && (
-            <div style={{
-              position: 'absolute',
-              top: '14px',
-              left: '14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 12px',
-              borderRadius: '8px',
-              background: 'rgba(15, 23, 30, 0.88)',
-              border: '1px solid rgba(34, 211, 238, 0.45)',
-              color: '#e2e8f0',
-              fontSize: '12px',
-              zIndex: 12,
-            }}>
-              <Route size={14} color="#22d3ee" />
-              <span>{flightState.cameraCount} cams • {flightState.totalLength.toFixed(1)} {metricSafe ? 'm' : 'units'}</span>
-              <button
-                type="button"
-                onClick={handleFlightPlayPause}
-                title={flightState.playing ? 'Pause' : 'Play'}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#0891b2', border: 'none', color: 'white', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
-              >
-                {flightState.playing ? <Pause size={12} /> : <Play size={12} />}
-                {flightState.playing ? 'Pause' : 'Replay'}
-              </button>
-              <button
-                type="button"
-                onClick={handleFlightReset}
-                title="Restart Flight Path"
-                style={{ display: 'inline-flex', background: 'transparent', border: '1px solid rgba(148,163,184,0.4)', color: '#e2e8f0', borderRadius: '4px', padding: '4px', cursor: 'pointer' }}
-              >
-                <RotateCcw size={12} />
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleFlightPath}
-                title="Hide Flight Path"
-                style={{ display: 'inline-flex', background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px' }}
-              >
-                <X size={14} />
-              </button>
-            </div>
           )}
 
           {/* Nav Overlay */}

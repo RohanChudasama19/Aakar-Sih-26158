@@ -25,7 +25,11 @@ import { CameraController } from './CameraController.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { computeMeasurement, formatMeasureSummary, formatSegmentBadge } from '../utils/measurements.js';
-import { buildArcLengthTable, interpolateAlongPath } from '../utils/flightPath.js';
+import {
+  buildArcLengthTable,
+  interpolateAlongPath,
+  computeFlightStats,
+} from '../utils/flightPath.js';
 import { sampleElevationAlongSegment } from '../utils/elevationProfile.js';
 
 // ── Semantic class palette (mirrors semantic.py SEMANTIC_PALETTE) ──
@@ -114,12 +118,30 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   let cameraSize = 10;           // used for marker scaling
   let flightGroup = null;
   let flightTable = null;
+  let flightStats = null;
   let flightMarker = null;
+  let flightRotors = [];
+  let flightHalo = null;
+  let flightTrailLine = null;
+  let flightTrailCount = 0;
+  let flightWaypointPts = null;
+  let flightDropLines = null;
+  let flightActiveDrop = null;
+  let flightGroundRing = null;
+  let flightGroundZ = 0;
   let flightVisible = false;
   let flightPlaying = false;
   let flightProgress = 0;
+  let flightSpeed = 1.0;
+  let flightLoop = true;
+  let flightFollowCam = false;
+  let flightShowWaypoints = true;
+  let flightShowDropLines = true;
+  let flightLastNotify = 0;
   let lastFrameTime = performance.now();
-  const FLIGHT_DURATION_SEC = 10.0;
+  const FLIGHT_DURATION_SEC = 14.0;
+  const _flightTargetVec = new THREE.Vector3();
+  const _flightPrevTarget = new THREE.Vector3();
 
   // ── Overlay elements ──
   const loadingEl = _createOverlay(container, 'viewer-loading', '');
@@ -211,10 +233,30 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
-    if (flightVisible && flightPlaying && flightTable && flightMarker) {
-      flightProgress = (flightProgress + dt / FLIGHT_DURATION_SEC) % 1.0;
-      const sample = interpolateAlongPath(flightTable, flightProgress);
-      if (sample) flightMarker.position.set(sample.position[0], sample.position[1], sample.position[2]);
+    if (flightVisible && flightTable && flightMarker) {
+      if (flightPlaying) {
+        let next = flightProgress + (dt * flightSpeed) / FLIGHT_DURATION_SEC;
+        if (next >= 1.0) {
+          if (flightLoop) {
+            next = next % 1.0;
+          } else {
+            next = 1.0;
+            flightPlaying = false;
+            _notifyFlightUpdate(true);
+          }
+        }
+        flightProgress = next;
+        _applyFlightPose(flightProgress, dt);
+        if (now - flightLastNotify >= 65) {
+          flightLastNotify = now;
+          _notifyFlightUpdate(false);
+        }
+      } else {
+        // Keep rotors gently spinning on standby for live drone feel
+        for (let i = 0; i < flightRotors.length; i++) {
+          flightRotors[i].rotation.z += dt * (i % 2 === 0 ? 4.0 : -4.0);
+        }
+      }
     }
     camController.update();
     renderer.render(scene, camera);
@@ -899,6 +941,13 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     camera.position.copy(controls.target).add(offset);
     controls.update();
   }
+  function _notifyFlightUpdate(force = false) {
+    if (options.onFlightUpdate) {
+      if (force) flightLastNotify = performance.now();
+      options.onFlightUpdate(getFlightPathState());
+    }
+  }
+
   function _disposeFlightPath() {
     if (!flightGroup) return;
     flightGroup.traverse(o => {
@@ -911,6 +960,155 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     scene.remove(flightGroup);
     flightGroup = null;
     flightMarker = null;
+    flightRotors = [];
+    flightHalo = null;
+    flightTrailLine = null;
+    flightTrailCount = 0;
+    flightWaypointPts = null;
+    flightDropLines = null;
+    flightActiveDrop = null;
+    flightGroundRing = null;
+  }
+
+  function _computeSceneGroundZ(table) {
+    if (currentRepObject) {
+      const box = new THREE.Box3().setFromObject(currentRepObject);
+      if (Number.isFinite(box.min.z)) return box.min.z;
+    }
+    const minCamZ = table?.points?.length ? Math.min(...table.points.map(p => p[2])) : 0;
+    return minCamZ - Math.max(cameraSize * 0.15, 2.0);
+  }
+
+  function _buildDroneMesh(scaleUnit) {
+    const drone = new THREE.Group();
+    const s = Math.max(scaleUnit, 0.08);
+    flightRotors = [];
+
+    // Carbon body fuselage
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.7 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(s * 0.9, s * 1.35, s * 0.32), bodyMat);
+    drone.add(body);
+
+    // Top dome accent
+    const domeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const dome = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.24, s * 0.34, s * 0.12, 16), domeMat);
+    dome.rotation.x = Math.PI / 2;
+    dome.position.set(0, -s * 0.05, s * 0.2);
+    drone.add(dome);
+
+    // Forward heading nose indicator (+Y forward in local drone frame)
+    const noseMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(s * 0.22, s * 0.55, 8), noseMat);
+    nose.position.set(0, s * 0.92, s * 0.02);
+    drone.add(nose);
+
+    // Gimbal pod under body
+    const gimbal = new THREE.Mesh(new THREE.SphereGeometry(s * 0.18, 12, 12), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    gimbal.position.set(0, s * 0.32, -s * 0.22);
+    drone.add(gimbal);
+
+    // 4 angled arms + motors + spinning rotor rings
+    const armMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
+    const armGeo = new THREE.BoxGeometry(s * 0.14, s * 1.15, s * 0.12);
+    const podGeo = new THREE.CylinderGeometry(s * 0.16, s * 0.16, s * 0.2, 12);
+    const podMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.3 });
+    const ringGeo = new THREE.RingGeometry(s * 0.36, s * 0.52, 24);
+    const bladeGeo = new THREE.BoxGeometry(s * 0.9, s * 0.07, s * 0.02);
+
+    const arms = [
+      { x: 0.82, y: 0.82, a: -Math.PI / 4, color: 0x10b981 }, // front-right (green LED)
+      { x: -0.82, y: 0.82, a: Math.PI / 4, color: 0x10b981 }, // front-left (green LED)
+      { x: 0.82, y: -0.82, a: Math.PI / 4, color: 0xf97316 }, // rear-right (amber LED)
+      { x: -0.82, y: -0.82, a: -Math.PI / 4, color: 0xf97316 }, // rear-left (amber LED)
+    ];
+    for (const cfg of arms) {
+      const arm = new THREE.Mesh(armGeo, armMat);
+      arm.position.set(cfg.x * s * 0.55, cfg.y * s * 0.55, 0);
+      arm.rotation.z = cfg.a;
+      drone.add(arm);
+
+      const pod = new THREE.Mesh(podGeo, podMat);
+      pod.rotation.x = Math.PI / 2;
+      pod.position.set(cfg.x * s, cfg.y * s, s * 0.06);
+      drone.add(pod);
+
+      const led = new THREE.Mesh(new THREE.SphereGeometry(s * 0.08, 8, 8), new THREE.MeshBasicMaterial({ color: cfg.color }));
+      led.position.set(cfg.x * s, cfg.y * s, -s * 0.06);
+      drone.add(led);
+
+      const rotorGroup = new THREE.Group();
+      rotorGroup.position.set(cfg.x * s, cfg.y * s, s * 0.18);
+      const rRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+      const blade = new THREE.Mesh(bladeGeo, new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.85 }));
+      rotorGroup.add(rRing);
+      rotorGroup.add(blade);
+      drone.add(rotorGroup);
+      flightRotors.push(rotorGroup);
+    }
+
+    // Subtle pulsing halo under drone
+    flightHalo = new THREE.Mesh(
+      new THREE.RingGeometry(s * 1.15, s * 1.38, 32),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
+    flightHalo.position.set(0, 0, -s * 0.15);
+    drone.add(flightHalo);
+
+    return drone;
+  }
+
+  function _applyFlightPose(t01, dt = 0) {
+    if (!flightTable || !flightMarker) return;
+    const sample = interpolateAlongPath(flightTable, t01);
+    if (!sample) return;
+    const [px, py, pz] = sample.position;
+
+    if (flightFollowCam) {
+      _flightPrevTarget.copy(controls.target);
+      _flightTargetVec.set(px, py, pz);
+      const delta = _flightTargetVec.clone().sub(_flightPrevTarget).multiplyScalar(dt > 0 ? Math.min(1, dt * 6) : 1);
+      controls.target.add(delta);
+      camera.position.add(delta);
+    }
+
+    flightMarker.position.set(px, py, pz);
+
+    // Align drone nose (+Y local) to trajectory XY tangent
+    const tx = sample.tangent[0];
+    const ty = sample.tangent[1];
+    if (Math.hypot(tx, ty) > 1e-5) {
+      const yaw = Math.atan2(-tx, ty);
+      flightMarker.rotation.set(0, 0, yaw);
+    }
+
+    // Spin rotors & pulse halo
+    const spinRate = flightPlaying ? 26.0 * Math.max(0.5, flightSpeed) : 4.0;
+    for (let i = 0; i < flightRotors.length; i++) {
+      flightRotors[i].rotation.z += (dt || 0.016) * (i % 2 === 0 ? spinRate : -spinRate);
+    }
+    if (flightHalo) {
+      const pulse = 1.0 + 0.12 * Math.sin(performance.now() * 0.006);
+      flightHalo.scale.set(pulse, pulse, 1);
+    }
+
+    // Update progressive glowing traveled trail
+    if (flightTrailLine && flightTrailCount >= 2) {
+      const showCount = Math.max(2, Math.min(flightTrailCount, Math.round(sample.progress * (flightTrailCount - 1)) + 1));
+      flightTrailLine.geometry.setDrawRange(0, showCount);
+    }
+
+    // Update live drone nadir drop-line & ground reticle
+    if (flightActiveDrop) {
+      const attr = flightActiveDrop.geometry.attributes.position;
+      attr.setXYZ(0, px, py, pz);
+      attr.setXYZ(1, px, py, flightGroundZ);
+      attr.needsUpdate = true;
+      flightActiveDrop.visible = flightShowDropLines;
+    }
+    if (flightGroundRing) {
+      flightGroundRing.position.set(px, py, flightGroundZ + 0.02);
+      flightGroundRing.visible = flightShowDropLines;
+    }
   }
 
   async function _ensureFlightPath() {
@@ -919,6 +1117,7 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     const buf = await fetchBuf(url);
     const parsed = JSON.parse(new TextDecoder().decode(buf));
     flightTable = buildArcLengthTable(parsed?.centers || []);
+    flightStats = computeFlightStats(flightTable, 64);
     return flightTable;
   }
 
@@ -926,27 +1125,114 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     _disposeFlightPath();
     if (!table || table.points.length === 0) return;
     const group = new THREE.Group();
-    const positions = new Float32Array(table.points.flat());
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    flightGroundZ = _computeSceneGroundZ(table);
+    const unit = Math.max(cameraSize * 0.016, 0.08);
+    const vecs = table.points.map(p => new THREE.Vector3(p[0], p[1], p[2]));
 
-    if (table.points.length >= 2) {
-      const lineMat = new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 });
-      group.add(new THREE.Line(geo.clone(), lineMat));
+    // 1. Planned flight tube (smooth Catmull-Rom ribbon)
+    if (vecs.length >= 2) {
+      const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.25);
+      const tubularSegs = Math.min(600, Math.max(48, vecs.length * 4));
+      const tubeGeo = new THREE.TubeGeometry(curve, tubularSegs, Math.max(unit * 0.16, 0.018), 8, false);
+      const tubeMat = new THREE.MeshBasicMaterial({
+        color: 0x0ea5e9,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+      });
+      group.add(new THREE.Mesh(tubeGeo, tubeMat));
+
+      // 2. High-visibility progressive traveled trail line
+      const trailSamples = Math.min(500, Math.max(64, vecs.length * 4));
+      const trailPts = curve.getPoints(trailSamples);
+      const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPts);
+      const trailMat = new THREE.LineBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.98 });
+      flightTrailLine = new THREE.Line(trailGeo, trailMat);
+      flightTrailCount = trailPts.length;
+      group.add(flightTrailLine);
     }
-    const ptsMat = new THREE.PointsMaterial({ color: 0xff8800, size: Math.max(cameraSize * 0.012, 0.03), sizeAttenuation: true });
-    group.add(new THREE.Points(geo, ptsMat));
 
-    const markerRadius = Math.max(cameraSize * 0.015, 0.04);
-    const markerGeo = new THREE.SphereGeometry(markerRadius, 14, 14);
-    const markerMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
-    flightMarker = new THREE.Mesh(markerGeo, markerMat);
-    const init = interpolateAlongPath(table, flightProgress);
-    if (init) flightMarker.position.set(init.position[0], init.position[1], init.position[2]);
+    // 3. Camera waypoint dots
+    const ptsGeo = new THREE.BufferGeometry().setFromPoints(vecs);
+    const ptsMat = new THREE.PointsMaterial({
+      color: 0xf59e0b,
+      size: Math.max(unit * 0.55, 0.05),
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.85,
+    });
+    flightWaypointPts = new THREE.Points(ptsGeo, ptsMat);
+    flightWaypointPts.visible = flightShowWaypoints;
+    group.add(flightWaypointPts);
+
+    // 4. Evenly-spaced altitude drop-lines to ground plane
+    const maxDrops = 28;
+    const dropStep = Math.max(1, Math.floor(vecs.length / maxDrops));
+    const dropCoords = [];
+    for (let i = 0; i < vecs.length; i += dropStep) {
+      const v = vecs[i];
+      dropCoords.push(v.x, v.y, v.z, v.x, v.y, flightGroundZ);
+    }
+    if (dropCoords.length > 0) {
+      const dropGeo = new THREE.BufferGeometry();
+      dropGeo.setAttribute('position', new THREE.Float32BufferAttribute(dropCoords, 3));
+      const dropMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      });
+      flightDropLines = new THREE.LineSegments(dropGeo, dropMat);
+      flightDropLines.visible = flightShowDropLines;
+      group.add(flightDropLines);
+    }
+
+    // 5. Start (emerald) & End (coral-amber) beacon markers
+    if (vecs.length >= 2) {
+      const mkBeacon = (pos, color) => {
+        const bg = new THREE.Group();
+        const sph = new THREE.Mesh(
+          new THREE.SphereGeometry(unit * 0.55, 16, 16),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        sph.position.copy(pos);
+        bg.add(sph);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(unit * 0.72, unit * 0.95, 24),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+        );
+        ring.position.set(pos.x, pos.y, pos.z);
+        bg.add(ring);
+        return bg;
+      };
+      group.add(mkBeacon(vecs[0], 0x10b981));
+      group.add(mkBeacon(vecs[vecs.length - 1], 0xf43f5e));
+    }
+
+    // 6. Live drone nadir drop-line + ground reticle ring
+    const activeDropGeo = new THREE.BufferGeometry();
+    activeDropGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    flightActiveDrop = new THREE.Line(
+      activeDropGeo,
+      new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.85 })
+    );
+    flightActiveDrop.visible = flightShowDropLines;
+    group.add(flightActiveDrop);
+
+    flightGroundRing = new THREE.Mesh(
+      new THREE.RingGeometry(unit * 0.9, unit * 1.25, 28),
+      new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+    );
+    flightGroundRing.visible = flightShowDropLines;
+    group.add(flightGroundRing);
+
+    // 7. Procedural 3D Quadcopter Drone
+    flightMarker = _buildDroneMesh(unit * 1.45);
     group.add(flightMarker);
 
     flightGroup = group;
     scene.add(flightGroup);
+    _applyFlightPose(flightProgress, 0);
   }
 
   async function toggleFlightPath(forceVisible) {
@@ -955,41 +1241,105 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       flightVisible = false;
       flightPlaying = false;
       if (flightGroup) flightGroup.visible = false;
-      return getFlightPathState();
+      const st = getFlightPathState();
+      _notifyFlightUpdate(true);
+      return st;
     }
     const table = await _ensureFlightPath();
     if (!table || table.points.length < 2) {
       measureLabel.textContent = 'No flight trajectory available for this mission';
-      return { available: false, visible: false, playing: false, cameraCount: table?.points?.length || 0, totalLength: 0 };
+      return getFlightPathState();
     }
     if (!flightGroup) _buildFlightGroup(table);
     flightGroup.visible = true;
     flightVisible = true;
-    return getFlightPathState();
+    _applyFlightPose(flightProgress, 0);
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
   }
 
   function setFlightPathPlaying(playing) {
+    if (playing && flightProgress >= 0.999 && !flightLoop) {
+      flightProgress = 0;
+    }
     flightPlaying = !!playing && flightVisible && !!flightTable && flightTable.points.length >= 2;
-    return getFlightPathState();
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
   }
 
   function resetFlightPath() {
     flightProgress = 0;
-    if (flightTable && flightMarker) {
-      const sample = interpolateAlongPath(flightTable, 0);
-      if (sample) flightMarker.position.set(sample.position[0], sample.position[1], sample.position[2]);
+    _applyFlightPose(0, 0);
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
+  }
+
+  function setFlightPathProgress(t01) {
+    const val = Math.max(0, Math.min(1, Number(t01) || 0));
+    flightProgress = val;
+    _applyFlightPose(val, 0);
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
+  }
+
+  function setFlightPathSpeed(mult) {
+    const val = Number(mult);
+    if (Number.isFinite(val) && val > 0) flightSpeed = Math.max(0.25, Math.min(8, val));
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
+  }
+
+  function setFlightPathOptions(opts = {}) {
+    if (opts.showWaypoints !== undefined) {
+      flightShowWaypoints = !!opts.showWaypoints;
+      if (flightWaypointPts) flightWaypointPts.visible = flightShowWaypoints;
     }
-    return getFlightPathState();
+    if (opts.showDropLines !== undefined) {
+      flightShowDropLines = !!opts.showDropLines;
+      if (flightDropLines) flightDropLines.visible = flightShowDropLines;
+      if (flightActiveDrop) flightActiveDrop.visible = flightShowDropLines;
+      if (flightGroundRing) flightGroundRing.visible = flightShowDropLines;
+    }
+    if (opts.followCam !== undefined) {
+      flightFollowCam = !!opts.followCam;
+      if (flightFollowCam) _applyFlightPose(flightProgress, 0);
+    }
+    if (opts.loop !== undefined) {
+      flightLoop = !!opts.loop;
+    }
+    const st = getFlightPathState();
+    _notifyFlightUpdate(true);
+    return st;
   }
 
   function getFlightPathState() {
+    const available = !!(flightTable && flightTable.points.length >= 2);
+    const sample = available ? interpolateAlongPath(flightTable, flightProgress) : null;
+    const pos = sample?.position || null;
     return {
-      available: !!(flightTable && flightTable.points.length >= 2),
+      available,
       visible: flightVisible,
       playing: flightPlaying,
       progress: flightProgress,
+      speed: flightSpeed,
+      loop: flightLoop,
+      followCam: flightFollowCam,
+      showWaypoints: flightShowWaypoints,
+      showDropLines: flightShowDropLines,
       cameraCount: flightTable?.points?.length || 0,
+      cameraIndex: sample?.cameraIndex || 0,
       totalLength: flightTable?.totalLength || 0,
+      traveledLength: sample?.traveledLength || 0,
+      position: pos,
+      headingDeg: sample?.headingDeg ?? 0,
+      pitchDeg: sample?.pitchDeg ?? 0,
+      agl: pos ? Math.max(0, pos[2] - flightGroundZ) : 0,
+      stats: flightStats,
     };
   }
 
@@ -1038,6 +1388,9 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     toggleFlightPath,
     setFlightPathPlaying,
     resetFlightPath,
+    setFlightPathProgress,
+    setFlightPathSpeed,
+    setFlightPathOptions,
     getFlightPathState,
     getElevationProfile,
     dispose,

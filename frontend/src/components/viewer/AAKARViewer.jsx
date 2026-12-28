@@ -2,12 +2,22 @@ import React, { useRef, useEffect, useState } from 'react';
 import { createViewer } from '../../viewer/viewer.js';
 import { HeatmapPanel } from './HeatmapPanel.jsx';
 
-export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate, measureCard }) => {
+export const AAKARViewer = ({
+  mission,
+  activeLayer,
+  activeTool,
+  onMeasureUpdate,
+  measureCard,
+  onFlightUpdate,
+  flightOverlay,
+}) => {
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
   const labelRef = useRef(null);
   const onMeasureUpdateRef = useRef(onMeasureUpdate);
   onMeasureUpdateRef.current = onMeasureUpdate;
+  const onFlightUpdateRef = useRef(onFlightUpdate);
+  onFlightUpdateRef.current = onFlightUpdate;
 
   const [clickedFaceIndex, setClickedFaceIndex] = useState(null);
   const [viewerState, setViewerState] = useState(null);
@@ -26,6 +36,11 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
           onMeasureUpdate: (points, mode, result) => {
             if (onMeasureUpdateRef.current) {
               onMeasureUpdateRef.current(points, mode, result);
+            }
+          },
+          onFlightUpdate: (state) => {
+            if (onFlightUpdateRef.current) {
+              onFlightUpdateRef.current(state);
             }
           },
           measureLabel: labelRef.current,
@@ -47,6 +62,9 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
           window.toggleFlightPath = (v) => viewer.toggleFlightPath(v);
           window.setFlightPathPlaying = (p) => viewer.setFlightPathPlaying(p);
           window.resetFlightPath = () => viewer.resetFlightPath();
+          window.setFlightPathProgress = (t) => viewer.setFlightPathProgress(t);
+          window.setFlightPathSpeed = (s) => viewer.setFlightPathSpeed(s);
+          window.setFlightPathOptions = (opts) => viewer.setFlightPathOptions(opts);
           window.getFlightPathState = () => viewer.getFlightPathState();
           window.getElevationProfile = (p1, p2, steps) => viewer.getElevationProfile(p1, p2, steps);
           viewer.loadMode(activeLayer);
@@ -68,6 +86,9 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
       delete window.toggleFlightPath;
       delete window.setFlightPathPlaying;
       delete window.resetFlightPath;
+      delete window.setFlightPathProgress;
+      delete window.setFlightPathSpeed;
+      delete window.setFlightPathOptions;
       delete window.getFlightPathState;
       delete window.getElevationProfile;
       delete window.setViewerJoystick;
@@ -109,6 +130,7 @@ export const AAKARViewer = ({ mission, activeLayer, activeTool, onMeasureUpdate,
             pointerEvents: 'none'
           }}
         ></div>
+        {flightOverlay}
       </div>
       <HeatmapPanel
         missionId={mission.id}
