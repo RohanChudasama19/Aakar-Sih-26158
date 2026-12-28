@@ -169,10 +169,19 @@ class ExportManager:
         except Exception:
             self.log_file(glb_path, "GLB", status="FAILED_VALIDATION: Unreadable")
 
-        # GLTF
+        # GLTF (standalone embedded buffers so single-file download works)
         gltf_path = out_mesh / "model.gltf"
-        mesh.export(gltf_path)
         try:
+            gltf_scene = mesh if isinstance(mesh, trimesh.Scene) else trimesh.Scene(mesh)
+            gltf_files = trimesh.exchange.gltf.export_gltf(gltf_scene, embed_buffers=True, merge_buffers=True)
+            gltf_payload = gltf_files.get("model.gltf") or next(
+                (v for k, v in gltf_files.items() if k.endswith(".gltf")), None
+            )
+            if gltf_payload is None:
+                raise ValueError("No GLTF payload emitted")
+            gltf_path.write_bytes(
+                gltf_payload if isinstance(gltf_payload, (bytes, bytearray)) else str(gltf_payload).encode("utf-8")
+            )
             check_gltf = trimesh.load(gltf_path)
             if not _loaded_has_geometry(check_gltf):
                 self.log_file(gltf_path, "GLTF", status="FAILED_VALIDATION: Empty geometry")

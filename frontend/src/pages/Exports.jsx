@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { Download, CheckCircle, XCircle, FileArchive, Check, X } from 'lucide-react';
+import { Download, CheckCircle, XCircle, AlertCircle, FileArchive, Check, X } from 'lucide-react';
 import styles from './Dashboard.module.css'; // Reuse dashboard styles for cards
 import { fetchJob } from '../api/jobs';
 
@@ -59,6 +59,9 @@ const Exports = () => {
     { name: 'Orthomosaic (GeoTIFF)', key: 'ortho', paths: ['geospatial/ortho.tif'] },
   ];
 
+  const metricState = mission.report?.metric_state || 'RELATIVE';
+  const isRelative = metricState === 'RELATIVE';
+
   const getFile = (paths) => {
     for (const candidate of paths) {
       const match = files.find(f => f.name === candidate || f.name.replace(/\\/g, '/') === candidate);
@@ -66,6 +69,36 @@ const Exports = () => {
     }
     return null;
   };
+
+  const getUnavailableInfo = (fmt) => {
+    if (isRelative && (fmt.key === 'las' || fmt.key === 'dsm' || fmt.key === 'ortho')) {
+      return {
+        badge: 'REQUIRES GPS',
+        button: 'Needs GPS Telemetry',
+        reason: 'Disabled on RELATIVE missions without GPS',
+        optional: true,
+      };
+    }
+    if (fmt.key === 'fbx') {
+      return {
+        badge: 'NEEDS BLENDER',
+        button: 'Blender Not Installed',
+        reason: 'Optional export via local Blender CLI',
+        optional: true,
+      };
+    }
+    return {
+      badge: 'UNAVAILABLE',
+      button: 'Not Generated',
+      reason: 'Artifact not emitted for this run',
+      optional: false,
+    };
+  };
+
+  const availableCount = exportFormats.filter(fmt => {
+    const fileData = getFile(fmt.paths);
+    return !!fileData && fileData.bytes > 0;
+  }).length;
 
   const formatBytes = (bytes) => {
     if (!bytes) return '0 B';
@@ -83,7 +116,22 @@ const Exports = () => {
             <FileArchive size={24} color="var(--accent-primary)" />
             Export Center
           </h1>
-          <p style={{ color: 'var(--text-secondary)', margin: '6px 0 0 0' }}>Download reconstruction deliverables and scientific assets.</p>
+          <p style={{ color: 'var(--text-secondary)', margin: '6px 0 0 0' }}>
+            Download reconstruction deliverables and scientific assets.
+          </p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px', fontSize: '12px' }}>
+            <span style={{ padding: '4px 10px', borderRadius: '999px', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle, rgba(255,255,255,0.1))' }}>
+              {availableCount} / {exportFormats.length} Available
+            </span>
+            <span style={{ padding: '4px 10px', borderRadius: '999px', backgroundColor: 'var(--bg-card)', color: isRelative ? '#f59e0b' : 'var(--color-success)', border: '1px solid var(--border-subtle, rgba(255,255,255,0.1))' }}>
+              Coordinates: {metricState}
+            </span>
+            {isRelative && (
+              <span style={{ color: 'var(--text-secondary)', alignSelf: 'center' }}>
+                GPS-based GIS exports (LAS, DSM, Orthomosaic) stay disabled without GPS telemetry.
+              </span>
+            )}
+          </div>
         </div>
         <a
           href={`/api/jobs/${jobId}/report/printable`}
@@ -111,12 +159,14 @@ const Exports = () => {
           const fileData = getFile(fmt.paths);
           const isAvailable = !!fileData && fileData.bytes > 0;
           const displayName = (fileData?.name || fmt.paths[0]).split('/').pop();
+          const missingInfo = isAvailable ? null : getUnavailableInfo(fmt);
+          const statusColor = missingInfo?.optional ? '#f59e0b' : 'var(--color-danger)';
           
           return (
             <div key={fmt.key} className={styles.missionCard} style={{ padding: '24px', backgroundColor: 'var(--bg-card)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h3 style={{ fontSize: '16px', color: 'var(--text-primary)' }}>{fmt.name}</h3>
-                {isAvailable ? <CheckCircle size={18} color="var(--color-success)" /> : <XCircle size={18} color="var(--color-danger)" />}
+                {isAvailable ? <CheckCircle size={18} color="var(--color-success)" /> : missingInfo.optional ? <AlertCircle size={18} color="#f59e0b" /> : <XCircle size={18} color="var(--color-danger)" />}
               </div>
               
               <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 16px 0', fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -128,10 +178,17 @@ const Exports = () => {
                 </li>
                 <li style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Availability</span> 
-                  {isAvailable ? <span style={{ color: 'var(--color-success)', display: 'flex', alignItems: 'center', gap: '4px' }}><Check size={12}/> VERIFIED</span> : <span style={{ color: 'var(--color-danger)', display: 'flex', alignItems: 'center', gap: '4px' }}><X size={12}/> UNAVAILABLE</span>}
+                  {isAvailable ? (
+                    <span style={{ color: 'var(--color-success)', display: 'flex', alignItems: 'center', gap: '4px' }}><Check size={12}/> VERIFIED</span>
+                  ) : (
+                    <span style={{ color: statusColor, display: 'flex', alignItems: 'center', gap: '4px' }}><X size={12}/> {missingInfo.badge}</span>
+                  )}
                 </li>
                 <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Coordinates</span> <span style={{ color: 'var(--text-primary)' }}>{isAvailable ? mission.report?.metric_state || 'RELATIVE' : 'N/A'}</span>
+                  <span>{isAvailable ? 'Coordinates' : 'Reason'}</span>
+                  <span style={{ color: isAvailable ? 'var(--text-primary)' : 'var(--text-secondary)', textAlign: 'right', maxWidth: '65%' }}>
+                    {isAvailable ? metricState : missingInfo.reason}
+                  </span>
                 </li>
               </ul>
 
@@ -149,10 +206,10 @@ const Exports = () => {
                   textDecoration: 'none',
                   borderRadius: '4px',
                   pointerEvents: isAvailable ? 'auto' : 'none',
-                  opacity: isAvailable ? 1 : 0.5
+                  opacity: isAvailable ? 1 : 0.65
                 }}
               >
-                <Download size={16} /> {isAvailable ? 'Download Asset' : 'Not Generated'}
+                <Download size={16} /> {isAvailable ? 'Download Asset' : missingInfo.button}
               </a>
             </div>
           );
