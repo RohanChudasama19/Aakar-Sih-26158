@@ -719,7 +719,7 @@ async def events(jid: str, request: Request):
 @app.get("/api/jobs/{jid}/files")
 def files(jid: str):
     data = get_job(jid, include_reps=False)
-    if data["status"] != "completed":
+    if data["status"] not in _COMPLETED_STATUSES:
         return []
     out = DATA / jid / "work" / "outputs"
     return [

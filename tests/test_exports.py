@@ -90,6 +90,29 @@ def test_export_manager_validates_and_manifests(dummy_data):
         np.testing.assert_array_equal(las_data.classification, expected_classes)
 
 
+def test_files_endpoint_lists_exports_for_completed_with_limitations(tmp_path: Path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import app.main as main_mod
+
+    jid = "12345678-1234-1234-1234-1234567890ab"
+    out_dir = tmp_path / jid / "work" / "outputs" / "mesh"
+    out_dir.mkdir(parents=True)
+    (out_dir / "model.glb").write_bytes(b"glTF-test")
+
+    monkeypatch.setattr(main_mod, "DATA", tmp_path)
+    monkeypatch.setattr(
+        main_mod,
+        "get_job",
+        lambda job_id, include_reps=True: {"id": job_id, "status": "completed_with_limitations"},
+    )
+    client = TestClient(main_mod.app)
+    resp = client.get(f"/api/jobs/{jid}/files")
+    assert resp.status_code == 200
+    items = resp.json()
+    assert any(item["name"] == "mesh/model.glb" for item in items)
+
+
 def test_export_mesh_handles_trimesh_and_scene_load(monkeypatch, dummy_data):
     _, _, _, mesh, geo = dummy_data
     with tempfile.TemporaryDirectory() as td:
