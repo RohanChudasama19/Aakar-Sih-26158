@@ -114,22 +114,24 @@ export const AAKARViewer = ({
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'row', position: 'relative' }}>
-      <div style={{ flex: 1, position: 'relative', minWidth: 0, height: '100%' }}>
-        <div ref={containerRef} style={{ width: '100%', height: '100%' }}></div>
-        <div
-          ref={labelRef}
-          style={{
-            position: 'absolute',
-            bottom: '16px',
-            left: '16px',
-            color: 'white',
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            padding: '4px 8px',
-            borderRadius: '4px',
-            fontSize: '12px',
-            pointerEvents: 'none'
-          }}
-        ></div>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100%' }}>
+        <div style={{ flex: 1, position: 'relative', minWidth: 0, minHeight: 0 }}>
+          <div ref={containerRef} style={{ width: '100%', height: '100%' }}></div>
+          <div
+            ref={labelRef}
+            style={{
+              position: 'absolute',
+              bottom: '16px',
+              left: '16px',
+              color: 'white',
+              backgroundColor: 'rgba(0,0,0,0.5)',
+              padding: '4px 8px',
+              borderRadius: '4px',
+              fontSize: '12px',
+              pointerEvents: 'none'
+            }}
+          ></div>
+        </div>
         {flightOverlay}
       </div>
       <HeatmapPanel

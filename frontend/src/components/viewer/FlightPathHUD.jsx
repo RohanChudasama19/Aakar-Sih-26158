@@ -110,7 +110,7 @@ export default function FlightPathHUD({
   const pitchDeg = flightState?.pitchDeg || 0;
   const agl = flightState?.agl || 0;
   const posZ = flightState?.position ? flightState.position[2] : flightState?.stats?.avgZ || 0;
-  const unit = metricSafe ? 'm' : 'u';
+  const unit = metricSafe ? 'm' : 'units';
   const isComplete = !playing && progress >= 0.999 && !loop;
   const cardinal = headingToCardinal(headingDeg);
 
@@ -154,8 +154,15 @@ export default function FlightPathHUD({
           <span className={`${styles.stateTag} ${playing ? styles.stateTagLive : ''}`}>
             {playing ? 'REPLAYING' : isComplete ? 'COMPLETE' : 'STANDBY'}
           </span>
-          <span className={`${styles.metricTag} ${metricSafe ? styles.metricTagSafe : ''}`}>
-            {metricSafe ? 'METRIC' : 'RELATIVE'}
+          <span
+            className={`${styles.metricTag} ${metricSafe ? styles.metricTagSafe : ''}`}
+            title={
+              metricSafe
+                ? 'GPS-georeferenced mission — values are in real-world meters.'
+                : 'No GPS telemetry provided — values are in relative model units, not meters.'
+            }
+          >
+            {metricSafe ? 'METRIC (m)' : 'RELATIVE (no GPS)'}
           </span>
         </div>
         <div className={styles.headerActions}>
@@ -185,113 +192,115 @@ export default function FlightPathHUD({
 
       {!collapsed && (
         <div className={styles.body}>
-          <div className={styles.metricsGrid}>
-            <div className={styles.metricCell}>
-              <span className={styles.metricLabel}>Camera</span>
-              <span className={styles.metricValue}>
-                {String(cameraIndex).padStart(String(cameraCount).length, '0')} / {cameraCount}
-              </span>
-              <span className={styles.metricSub}>{(progress * 100).toFixed(1)}% flown</span>
-            </div>
-
-            <div className={styles.metricCell}>
-              <span className={styles.metricLabel}>Distance</span>
-              <span className={styles.metricValue}>
-                {traveledLength.toFixed(1)} {unit}
-              </span>
-              <span className={styles.metricSub}>of {totalLength.toFixed(1)} {unit}</span>
-            </div>
-
-            <div className={styles.metricCell}>
-              <span className={styles.metricLabel}>Altitude</span>
-              <span className={styles.metricValue}>
-                {posZ.toFixed(2)} {unit}
-              </span>
-              <span className={styles.metricSub}>AGL {agl.toFixed(2)} {unit}</span>
-            </div>
-
-            <div className={styles.metricCell}>
-              <span className={styles.metricLabel}>Heading</span>
-              <div className={styles.headingRow}>
-                <svg className={styles.compassSvg} viewBox="0 0 24 24">
-                  <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.2" />
-                  <g transform={`rotate(${headingDeg} 12 12)`}>
-                    <polygon points="12,3.5 15,12 12,10.5 9,12" fill="#22d3ee" />
-                    <polygon points="12,20.5 14.2,12.5 12,13.6 9.8,12.5" fill="#475569" />
-                  </g>
-                </svg>
+          <div className={styles.topDeckRow}>
+            <div className={styles.metricsGrid}>
+              <div className={styles.metricCell}>
+                <span className={styles.metricLabel}>Camera</span>
                 <span className={styles.metricValue}>
-                  {Math.round(headingDeg)}° {cardinal}
+                  {String(cameraIndex).padStart(String(cameraCount).length, '0')} / {cameraCount}
+                </span>
+                <span className={styles.metricSub}>{(progress * 100).toFixed(1)}% flown</span>
+              </div>
+
+              <div className={styles.metricCell}>
+                <span className={styles.metricLabel}>Distance</span>
+                <span className={styles.metricValue}>
+                  {traveledLength.toFixed(1)} {unit}
+                </span>
+                <span className={styles.metricSub}>of {totalLength.toFixed(1)} {unit}</span>
+              </div>
+
+              <div className={styles.metricCell}>
+                <span className={styles.metricLabel}>Altitude</span>
+                <span className={styles.metricValue}>
+                  {posZ.toFixed(2)} {unit}
+                </span>
+                <span className={styles.metricSub}>AGL {agl.toFixed(2)} {unit}</span>
+              </div>
+
+              <div className={styles.metricCell}>
+                <span className={styles.metricLabel}>Heading</span>
+                <div className={styles.headingRow}>
+                  <svg className={styles.compassSvg} viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.2" />
+                    <g transform={`rotate(${headingDeg} 12 12)`}>
+                      <polygon points="12,3.5 15,12 12,10.5 9,12" fill="#22d3ee" />
+                      <polygon points="12,20.5 14.2,12.5 12,13.6 9.8,12.5" fill="#475569" />
+                    </g>
+                  </svg>
+                  <span className={styles.metricValue}>
+                    {Math.round(headingDeg)}° {cardinal}
+                  </span>
+                </div>
+                <span className={styles.metricSub}>
+                  Pitch {pitchDeg >= 0 ? '+' : ''}{pitchDeg.toFixed(1)}°
                 </span>
               </div>
-              <span className={styles.metricSub}>
-                Pitch {pitchDeg >= 0 ? '+' : ''}{pitchDeg.toFixed(1)}°
-              </span>
+            </div>
+
+            <div className={styles.timelineBox}>
+              <div className={styles.timelineMeta}>
+                <span>ALTITUDE PROFILE &amp; SCRUBBER</span>
+                <span>
+                  Min {flightState?.stats ? flightState.stats.minZ.toFixed(2) : '0.00'} • Max{' '}
+                  {flightState?.stats ? flightState.stats.maxZ.toFixed(2) : '0.00'} {unit}
+                </span>
+              </div>
+              <div style={{ position: 'relative' }}>
+                <AltitudeSparkline stats={flightState?.stats} progress={progress} unit={unit} />
+                <input
+                  type="range"
+                  min="0"
+                  max="1000"
+                  value={Math.round(progress * 1000)}
+                  onChange={(e) => onScrub?.(Number(e.target.value) / 1000)}
+                  className={styles.scrubber}
+                  aria-label="Flight timeline scrubber"
+                />
+              </div>
             </div>
           </div>
 
-          <div className={styles.timelineBox}>
-            <div className={styles.timelineMeta}>
-              <span>ALTITUDE PROFILE &amp; SCRUBBER</span>
-              <span>
-                Min {flightState?.stats ? flightState.stats.minZ.toFixed(2) : '0.00'} • Max{' '}
-                {flightState?.stats ? flightState.stats.maxZ.toFixed(2) : '0.00'} {unit}
-              </span>
-            </div>
-            <div style={{ position: 'relative' }}>
-              <AltitudeSparkline stats={flightState?.stats} progress={progress} unit={unit} />
-              <input
-                type="range"
-                min="0"
-                max="1000"
-                value={Math.round(progress * 1000)}
-                onChange={(e) => onScrub?.(Number(e.target.value) / 1000)}
-                className={styles.scrubber}
-                aria-label="Flight timeline scrubber"
-              />
-            </div>
-          </div>
-
-          <div className={styles.controlsBar}>
-            <div className={styles.transport}>
-              <button type="button" className={styles.ctrlBtn} onClick={onReset} title="Restart trajectory">
-                <RotateCcw size={13} />
-              </button>
-              <button type="button" className={styles.ctrlBtn} onClick={() => stepCamera(-1)} title="Previous camera (←)">
-                <SkipBack size={13} />
-              </button>
-              <button type="button" className={styles.playBtn} onClick={onPlayPause} title={playing ? 'Pause (Space)' : 'Replay (Space)'}>
-                {playing ? <Pause size={13} /> : <Play size={13} />}
-                <span>{playing ? 'Pause' : isComplete ? 'Replay' : 'Play'}</span>
-              </button>
-              <button type="button" className={styles.ctrlBtn} onClick={() => stepCamera(1)} title="Next camera (→)">
-                <SkipForward size={13} />
-              </button>
-              <button
-                type="button"
-                className={`${styles.ctrlBtn} ${loop ? styles.ctrlBtnActive : ''}`}
-                onClick={() => onOptionsChange?.({ loop: !loop })}
-                title="Toggle Loop Replay"
-              >
-                <Repeat size={13} />
-              </button>
-            </div>
-
-            <div className={styles.speedGroup} role="group" aria-label="Replay speed">
-              {SPEEDS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`${styles.speedBtn} ${Math.abs(speed - s) < 0.01 ? styles.speedBtnActive : ''}`}
-                  onClick={() => onSpeedChange?.(s)}
-                >
-                  {s}×
+          <div className={styles.deckFooter}>
+            <div className={styles.controlsBar}>
+              <div className={styles.transport}>
+                <button type="button" className={styles.ctrlBtn} onClick={onReset} title="Restart trajectory">
+                  <RotateCcw size={13} />
                 </button>
-              ))}
-            </div>
-          </div>
+                <button type="button" className={styles.ctrlBtn} onClick={() => stepCamera(-1)} title="Previous camera (←)">
+                  <SkipBack size={13} />
+                </button>
+                <button type="button" className={styles.playBtn} onClick={onPlayPause} title={playing ? 'Pause (Space)' : 'Replay (Space)'}>
+                  {playing ? <Pause size={13} /> : <Play size={13} />}
+                  <span>{playing ? 'Pause' : isComplete ? 'Replay' : 'Play'}</span>
+                </button>
+                <button type="button" className={styles.ctrlBtn} onClick={() => stepCamera(1)} title="Next camera (→)">
+                  <SkipForward size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.ctrlBtn} ${loop ? styles.ctrlBtnActive : ''}`}
+                  onClick={() => onOptionsChange?.({ loop: !loop })}
+                  title="Toggle Loop Replay"
+                >
+                  <Repeat size={13} />
+                </button>
+              </div>
 
-          <div className={styles.bottomRow}>
+              <div className={styles.speedGroup} role="group" aria-label="Replay speed">
+                {SPEEDS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`${styles.speedBtn} ${Math.abs(speed - s) < 0.01 ? styles.speedBtnActive : ''}`}
+                    onClick={() => onSpeedChange?.(s)}
+                  >
+                    {s}×
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className={styles.chipGroup}>
               <button
                 type="button"
@@ -315,6 +324,7 @@ export default function FlightPathHUD({
                 <Video size={11} /> Follow Drone
               </button>
             </div>
+
             <div className={styles.legend}>
               <span className={styles.legendItem}><i className={styles.dotStart} /> Start</span>
               <span className={styles.legendItem}><i className={styles.dotDrone} /> Drone</span>
