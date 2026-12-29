@@ -806,9 +806,7 @@ def printable_report(jid: str):
     from .pipeline.mission_report_html import render_printable_report_html
 
     return HTMLResponse(
-        content=render_printable_report_html(
-            jid, data, manifest=manifest, coverage=coverage, annotations=annotations
-        )
+        content=render_printable_report_html(jid, data, manifest=manifest, coverage=coverage, annotations=annotations)
     )
 
 

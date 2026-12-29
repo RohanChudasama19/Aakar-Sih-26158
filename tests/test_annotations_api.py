@@ -25,7 +25,10 @@ def test_annotations_crud_and_printable_report_xss(tmp_path: Path, monkeypatch):
     bad = client.post(f"/api/jobs/{jid}/annotations", json={"title": "", "x": 1, "y": 2, "z": 3})
     assert bad.status_code == 400
 
-    bad_cat = client.post(f"/api/jobs/{jid}/annotations", json={"title": "A", "category": "Invalid", "x": 0, "y": 0, "z": 0})
+    bad_cat = client.post(
+        f"/api/jobs/{jid}/annotations",
+        json={"title": "A", "category": "Invalid", "x": 0, "y": 0, "z": 0},
+    )
     assert bad_cat.status_code == 400
 
     created = client.post(
