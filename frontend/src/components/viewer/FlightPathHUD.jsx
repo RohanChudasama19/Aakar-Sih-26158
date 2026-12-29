@@ -75,8 +75,8 @@ function AltitudeSparkline({ stats, progress, unit }) {
           <polygon points={areaPts} fill={`url(#${clipId}-grad)`} />
           <polyline points={linePts} fill="none" stroke="#2dd4bf" strokeWidth="2.2" />
         </g>
-        <line x1={headX} y1="0" x2={headX} y2={H} stroke="#f8fafc" strokeOpacity="0.6" strokeWidth="1" />
-        <circle cx={headX} cy={headY} r="3.6" fill="#10b981" stroke="#f8fafc" strokeWidth="1.4" />
+        <line x1={headX} y1="0" x2={headX} y2={H} stroke="var(--text-primary)" strokeOpacity="0.55" strokeWidth="1" />
+        <circle cx={headX} cy={headY} r="3.6" fill="#10b981" stroke="var(--bg-card)" strokeWidth="1.4" />
       </svg>
     </div>
   );
@@ -149,7 +149,7 @@ export default function FlightPathHUD({
           <span
             className={`${styles.statusDot} ${playing ? styles.statusDotLive : ''} ${isComplete ? styles.statusDotDone : ''}`}
           />
-          <Route size={13} color="#22d3ee" />
+          <Route size={13} color="var(--accent-primary)" />
           <span className={styles.title}>Flight Telemetry</span>
           <span className={`${styles.stateTag} ${playing ? styles.stateTagLive : ''}`}>
             {playing ? 'REPLAYING' : isComplete ? 'COMPLETE' : 'STANDBY'}
@@ -231,8 +231,8 @@ export default function FlightPathHUD({
                   <svg className={styles.compassSvg} viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(148,163,184,0.32)" strokeWidth="1.2" />
                     <g transform={`rotate(${headingDeg} 12 12)`}>
-                      <polygon points="12,3.5 15,12 12,10.5 9,12" fill="#22d3ee" />
-                      <polygon points="12,20.5 14.2,12.5 12,13.6 9.8,12.5" fill="#475569" />
+                      <polygon points="12,3.5 15,12 12,10.5 9,12" fill="var(--accent-primary)" />
+                      <polygon points="12,20.5 14.2,12.5 12,13.6 9.8,12.5" fill="var(--text-secondary)" opacity="0.55" />
                     </g>
                   </svg>
                   <span className={styles.metricValue}>

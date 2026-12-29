@@ -186,7 +186,7 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
           {metadata && !loading && (
             <div className={styles.metaCard}>
               {metadata.status === 'NOT_VERIFIED' || metadata.status === 'UNAVAILABLE' ? (
-                <div style={{ color: '#fecaca' }}>
+                <div style={{ color: 'var(--color-danger)' }}>
                   <strong>{metadata.status}</strong><br />
                   {metadata.scientific_limitations}
                 </div>
@@ -220,7 +220,7 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
                           type="checkbox"
                           checked={splitEnabled}
                           onChange={e => setSplitEnabled(e.target.checked)}
-                          style={{ marginRight: 6, accentColor: '#22d3ee' }}
+                          style={{ marginRight: 6, accentColor: 'var(--accent-primary)' }}
                         />
                         Compare Split
                       </span>

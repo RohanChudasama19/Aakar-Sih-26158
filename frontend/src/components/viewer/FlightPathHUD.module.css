@@ -1,12 +1,12 @@
 .hud {
   flex-shrink: 0;
   width: 100%;
-  background: linear-gradient(180deg, rgba(13, 22, 28, 0.98), rgba(10, 17, 23, 0.99));
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-top: 2px solid rgba(34, 211, 238, 0.45);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-top: 2px solid var(--accent-primary);
   border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  color: #e2e8f0;
+  box-shadow: var(--shadow-subtle);
+  color: var(--text-primary);
   overflow: hidden;
   user-select: none;
   font-family: inherit;
@@ -22,8 +22,8 @@
   justify-content: space-between;
   gap: 12px;
   padding: 6px 14px;
-  background: rgba(255, 255, 255, 0.03);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  background-color: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-color);
 }
 
 .headerCollapsed {
@@ -42,24 +42,24 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #22d3ee;
+  background: var(--accent-primary);
   flex-shrink: 0;
 }
 
 .statusDotLive {
-  background: #10b981;
-  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  background: var(--color-success);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 70%, transparent);
   animation: pulseLive 1.8s infinite;
 }
 
 .statusDotDone {
-  background: #f59e0b;
+  background: var(--color-warning);
 }
 
 @keyframes pulseLive {
-  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
-  70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-success) 65%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .title {
@@ -67,7 +67,7 @@
   font-weight: 700;
   letter-spacing: 0.9px;
   text-transform: uppercase;
-  color: #f1f5f9;
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
@@ -78,16 +78,16 @@
   text-transform: uppercase;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(34, 211, 238, 0.12);
-  color: #22d3ee;
-  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  color: var(--accent-primary);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, transparent);
   white-space: nowrap;
 }
 
 .stateTagLive {
-  background: rgba(16, 185, 129, 0.14);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.35);
+  background: color-mix(in srgb, var(--color-success) 16%, transparent);
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 40%, transparent);
 }
 
 .metricTag {
@@ -96,17 +96,17 @@
   letter-spacing: 0.5px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(245, 158, 11, 0.12);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  color: var(--color-warning);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   cursor: help;
   white-space: nowrap;
 }
 
 .metricTagSafe {
-  background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.28);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  color: var(--color-success);
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
   cursor: default;
 }
 
@@ -121,7 +121,7 @@
   align-items: center;
   gap: 10px;
   font-size: 10px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   letter-spacing: 0.2px;
   margin-right: 4px;
 }
@@ -142,7 +142,7 @@
 }
 
 .dotStart { background: #10b981; }
-.dotDrone { background: #22d3ee; }
+.dotDrone { background: var(--accent-primary); }
 .dotEnd { background: #f43f5e; }
 
 .iconBtn {
@@ -154,14 +154,14 @@
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .iconBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
 }
 
 .body {
@@ -186,8 +186,8 @@
 }
 
 .metricCell {
-  background: rgba(2, 6, 12, 0.5);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-color);
   border-radius: 7px;
   padding: 6px 10px;
   display: flex;
@@ -203,14 +203,14 @@
   font-weight: 600;
   letter-spacing: 0.7px;
   text-transform: uppercase;
-  color: #94a3b8;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
 .metricValue {
   font-size: 13px;
   font-weight: 700;
-  color: #f8fafc;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -219,7 +219,8 @@
 
 .metricSub {
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-secondary);
+  opacity: 0.85;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -243,8 +244,8 @@
   position: relative;
   flex: 1 1 260px;
   min-width: 220px;
-  background: rgba(2, 6, 12, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-color);
   border-radius: 7px;
   padding: 6px 10px 4px;
   display: flex;
@@ -258,7 +259,7 @@
   align-items: center;
   gap: 8px;
   font-size: 9px;
-  color: #94a3b8;
+  color: var(--text-secondary);
   margin-bottom: 3px;
   letter-spacing: 0.4px;
   font-variant-numeric: tabular-nums;
@@ -315,23 +316,23 @@
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(30, 41, 59, 0.65);
-  color: #e2e8f0;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .ctrlBtn:hover {
-  border-color: rgba(34, 211, 238, 0.55);
-  color: #ffffff;
-  background: rgba(34, 211, 238, 0.14);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-elevated));
 }
 
 .ctrlBtnActive {
-  border-color: rgba(34, 211, 238, 0.6);
-  background: rgba(34, 211, 238, 0.18);
-  color: #22d3ee;
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 16%, var(--bg-elevated));
+  color: var(--accent-primary);
 }
 
 .playBtn {
@@ -341,19 +342,18 @@
   height: 28px;
   padding: 0 13px;
   border-radius: 6px;
-  border: 1px solid rgba(45, 212, 191, 0.5);
-  background: linear-gradient(135deg, #0891b2, #0d9488);
-  color: #ffffff;
+  border: 1px solid var(--accent-primary);
+  background-color: var(--accent-primary);
+  color: var(--bg-primary);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.3px;
   cursor: pointer;
-  box-shadow: 0 3px 12px rgba(13, 148, 136, 0.3);
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 
 .playBtn:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
 }
 
 .playBtn:active {
@@ -362,8 +362,8 @@
 
 .speedGroup {
   display: inline-flex;
-  background: rgba(2, 6, 12, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 2px;
   gap: 2px;
@@ -372,7 +372,7 @@
 .speedBtn {
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
   padding: 3px 8px;
@@ -383,12 +383,12 @@
 }
 
 .speedBtn:hover {
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 .speedBtnActive {
-  background: rgba(34, 211, 238, 0.2);
-  color: #22d3ee;
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+  color: var(--accent-primary);
 }
 
 .chipGroup {
@@ -404,9 +404,9 @@
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.55);
-  color: #94a3b8;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-elevated);
+  color: var(--text-secondary);
   font-size: 10px;
   font-weight: 600;
   cursor: pointer;
@@ -415,14 +415,14 @@
 }
 
 .chip:hover {
-  border-color: rgba(34, 211, 238, 0.45);
-  color: #e2e8f0;
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
 }
 
 .chipActive {
-  border-color: rgba(34, 211, 238, 0.55);
-  background: rgba(34, 211, 238, 0.14);
-  color: #22d3ee;
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 15%, var(--bg-elevated));
+  color: var(--accent-primary);
 }
 
 @media (max-width: 760px) {
