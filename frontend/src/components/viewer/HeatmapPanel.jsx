@@ -11,7 +11,7 @@ const METRICS = [
   { id: 'GEOMETRIC_ERROR', label: 'Geometric Error' }
 ];
 
-export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFaceIndex, measureCard }) => {
+export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFaceIndex, measureCard, toolsPanel }) => {
   const [activeMetric, setActiveMetric] = useState('ORIGINAL');
   const [opacity, setOpacity] = useState(0.8);
   const [splitEnabled, setSplitEnabled] = useState(false);
@@ -258,6 +258,7 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
           )}
 
           {measureCard && <div className={styles.measureWrap}>{measureCard}</div>}
+          {toolsPanel}
         </div>
       )}
     </div>

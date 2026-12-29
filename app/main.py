@@ -16,7 +16,7 @@ from typing import Optional
 
 import psutil
 import structlog
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -800,11 +800,123 @@ def printable_report(jid: str):
             coverage = json.loads(cov_path.read_text(encoding="utf-8"))
         except Exception:
             coverage = None
+    annotations = _load_annotations(jid)
     from fastapi.responses import HTMLResponse
 
     from .pipeline.mission_report_html import render_printable_report_html
 
-    return HTMLResponse(content=render_printable_report_html(jid, data, manifest=manifest, coverage=coverage))
+    return HTMLResponse(
+        content=render_printable_report_html(
+            jid, data, manifest=manifest, coverage=coverage, annotations=annotations
+        )
+    )
+
+
+_ANNOTATION_CATEGORIES = {"Damage", "Hazard", "Landmark", "Note"}
+_ANNOTATION_SEVERITIES = {"Low", "Medium", "High"}
+
+
+def _annotations_path(jid: str) -> Path:
+    return (DATA / jid / "work" / "annotations.json").resolve()
+
+
+def _load_annotations(jid: str) -> list[dict]:
+    p = _annotations_path(jid)
+    if not p.is_file():
+        return []
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def _save_annotations(jid: str, items: list[dict]) -> None:
+    p = _annotations_path(jid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(items, indent=2), encoding="utf-8")
+
+
+@app.get("/api/jobs/{jid}/annotations")
+def list_annotations(jid: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    get_job(jid, include_reps=False)
+    return _load_annotations(jid)
+
+
+@app.post("/api/jobs/{jid}/annotations")
+def create_annotation(jid: str, payload: dict = Body(...)):
+    import math
+    from datetime import datetime, timezone
+
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    get_job(jid, include_reps=False)
+
+    title = str(payload.get("title") or "").strip()[:120]
+    if not title:
+        raise HTTPException(400, "Annotation title is required")
+    category = str(payload.get("category") or "Note")
+    if category not in _ANNOTATION_CATEGORIES:
+        raise HTTPException(400, "Invalid annotation category")
+    severity = str(payload.get("severity") or "Medium")
+    if severity not in _ANNOTATION_SEVERITIES:
+        raise HTTPException(400, "Invalid annotation severity")
+    try:
+        x = float(payload["x"])
+        y = float(payload["y"])
+        z = float(payload["z"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "Valid numeric x, y, z coordinates are required") from exc
+    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+        raise HTTPException(400, "Coordinates must be finite numbers")
+
+    note = {
+        "id": uuid.uuid4().hex[:12],
+        "title": title,
+        "category": category,
+        "severity": severity,
+        "x": round(x, 4),
+        "y": round(y, 4),
+        "z": round(z, 4),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    items = _load_annotations(jid)
+    items.append(note)
+    _save_annotations(jid, items)
+    return note
+
+
+@app.delete("/api/jobs/{jid}/annotations/{ann_id}")
+def delete_annotation(jid: str, ann_id: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    get_job(jid, include_reps=False)
+    items = _load_annotations(jid)
+    kept = [it for it in items if it.get("id") != ann_id]
+    if len(kept) == len(items):
+        raise HTTPException(404, "Annotation not found")
+    _save_annotations(jid, kept)
+    return {"deleted": ann_id, "remaining": len(kept)}
+
+
+@app.get("/api/jobs/{jid}/depth-preview/status")
+def depth_preview_status(jid: str):
+    if not jid or not _JID_RE.match(jid):
+        raise HTTPException(404, "Unknown job")
+    get_job(jid, include_reps=False)
+    out = (DATA / jid / "work" / "outputs").resolve()
+    candidates = [out / "inferred_depth_preview.ply", out / "depth" / "inferred_depth_preview.ply"]
+    found = next((p for p in candidates if p.is_file() and p.stat().st_size > 0), None)
+    model_path = ROOT / "models" / "depth_anything_v2_small.onnx"
+    return {
+        "available": found is not None,
+        "file_url": f"/api/jobs/{jid}/files/{found.relative_to(out).as_posix()}" if found else None,
+        "bytes": found.stat().st_size if found else 0,
+        "model_ready": model_path.is_file() and model_path.stat().st_size > 0,
+        "evidence": "INFERRED_NOT_MEASURED",
+    }
 
 
 @app.get("/api/jobs/{jid}/representations")
@@ -1318,6 +1430,7 @@ VALID_SPA_ROUTES = {
     "missions",
     "new",
     "workspace",
+    "compare",
     "analytics",
     "quality",
     "models",

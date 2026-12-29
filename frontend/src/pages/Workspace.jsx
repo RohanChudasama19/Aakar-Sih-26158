@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { AAKARViewer } from '../components/viewer/AAKARViewer';
 import FlightPathHUD from '../components/viewer/FlightPathHUD';
+import TrajectoryMinimap from '../components/viewer/TrajectoryMinimap';
+import WorkspaceToolsPanel from '../components/viewer/WorkspaceToolsPanel';
 import { computeMeasurement } from '../utils/measurements';
 import { computeStructureHeightAndVolume } from '../utils/elevationProfile';
 import styles from './Workspace.module.css';
@@ -58,6 +60,11 @@ const Workspace = () => {
   const [flightState, setFlightState] = useState(null);
   const [elevationProfile, setElevationProfile] = useState(null);
   const [volumeEstimate, setVolumeEstimate] = useState(null);
+  const [viewerInstance, setViewerInstance] = useState(null);
+  const [pins, setPins] = useState([]);
+  const [pendingPin, setPendingPin] = useState(null);
+  const [depthStatus, setDepthStatus] = useState(null);
+  const [depthVisible, setDepthVisible] = useState(false);
 
   const metric = mission?.report?.metric_state || 'RELATIVE';
   const metricSafe = metric !== 'RELATIVE';
@@ -145,6 +152,57 @@ const Workspace = () => {
   const handleFlightUpdate = useCallback((next) => {
     setFlightState(next);
   }, []);
+
+  const handlePinPick = useCallback((pt) => {
+    setPendingPin(pt);
+    setActiveTool('ORBIT');
+  }, []);
+
+  const handleCreatePin = useCallback(async (payload) => {
+    if (!jobId) return;
+    const res = await fetch(`/api/jobs/${jobId}/annotations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const created = await res.json();
+      setPins((prev) => [...prev, created]);
+      setPendingPin(null);
+    }
+  }, [jobId]);
+
+  const handleDeletePin = useCallback(async (annId) => {
+    if (!jobId) return;
+    const res = await fetch(`/api/jobs/${jobId}/annotations/${annId}`, { method: 'DELETE' });
+    if (res.ok) {
+      setPins((prev) => prev.filter((p) => p.id !== annId));
+    }
+  }, [jobId]);
+
+  const handleToggleDepth = useCallback(async () => {
+    if (!viewerInstance?.toggleInferredDepth || !depthStatus?.file_url) return;
+    const res = await viewerInstance.toggleInferredDepth(undefined, depthStatus.file_url);
+    setDepthVisible(!!res?.visible);
+  }, [viewerInstance, depthStatus]);
+
+  useEffect(() => {
+    if (!jobId || jobId === 'undefined' || jobId === 'null') return;
+    fetch(`/api/jobs/${jobId}/annotations`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => setPins(Array.isArray(list) ? list : []))
+      .catch(() => setPins([]));
+    fetch(`/api/jobs/${jobId}/depth-preview/status`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setDepthStatus)
+      .catch(() => setDepthStatus(null));
+  }, [jobId]);
+
+  useEffect(() => {
+    if (viewerInstance?.setAnnotations) {
+      viewerInstance.setAnnotations(pins);
+    }
+  }, [viewerInstance, pins]);
 
   if (loading) return <div className={styles.container} style={{ padding: "24px" }}>Loading...</div>;
 
@@ -370,6 +428,31 @@ const Workspace = () => {
               onMeasureUpdate={handleMeasureUpdate}
               measureCard={measureCard}
               onFlightUpdate={handleFlightUpdate}
+              onPinPick={handlePinPick}
+              onViewerReady={setViewerInstance}
+              minimapOverlay={
+                <TrajectoryMinimap
+                  flightState={flightState}
+                  onScrub={handleFlightScrub}
+                />
+              }
+              toolsPanel={
+                <WorkspaceToolsPanel
+                  mission={mission}
+                  viewer={viewerInstance}
+                  activeTool={activeTool}
+                  onSelectTool={setActiveTool}
+                  metricLabel={metricSafe ? 'METRIC (m)' : 'RELATIVE (no GPS)'}
+                  pins={pins}
+                  pendingPin={pendingPin}
+                  onCreatePin={handleCreatePin}
+                  onDeletePin={handleDeletePin}
+                  onCancelPendingPin={() => setPendingPin(null)}
+                  depthStatus={depthStatus}
+                  depthVisible={depthVisible}
+                  onToggleDepth={handleToggleDepth}
+                />
+              }
             />
           ) : (
              <div className={styles.viewportMockup}>Processing...</div>

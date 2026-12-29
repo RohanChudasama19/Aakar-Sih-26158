@@ -30,6 +30,7 @@ def render_printable_report_html(
     job_data: dict[str, Any],
     manifest: dict[str, Any] | None = None,
     coverage: dict[str, Any] | None = None,
+    annotations: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render a clean, self-contained, printable HTML report for a mission."""
     report = job_data.get("report") or {}
@@ -63,6 +64,26 @@ def render_printable_report_html(
     deliverables_rows = "".join(row_items)
     if not deliverables_rows:
         deliverables_rows = '<tr><td colspan="2">No manifest verification entries recorded.</td></tr>'
+
+    ann_rows_list = [
+        (
+            f"<tr><td>{_esc(a.get('title'))}</td>"
+            f"<td>{_esc(a.get('category'))}</td>"
+            f"<td>{_esc(a.get('severity'))}</td>"
+            f"<td>{_fmt_num(a.get('x'), 2)}, {_fmt_num(a.get('y'), 2)}, {_fmt_num(a.get('z'), 2)}</td></tr>"
+        )
+        for a in (annotations or [])
+    ]
+    annotations_section = ""
+    if ann_rows_list:
+        ann_html = "".join(ann_rows_list)
+        annotations_section = (
+            "<h2>Inspection Pins &amp; Field Notes</h2>"
+            "<table>"
+            "<tr><th>Note</th><th>Category</th><th>Severity</th><th>Coordinates (X, Y, Z)</th></tr>"
+            f"{ann_html}"
+            "</table>"
+        )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -122,6 +143,8 @@ def render_printable_report_html(
     <tr><th>Deliverable</th><th>Verification Status</th></tr>
     {deliverables_rows}
   </table>
+
+  {annotations_section}
 
   <h2>Scientific Limitations &amp; Honest Disclosures</h2>
   <ul>{warnings_html}</ul>

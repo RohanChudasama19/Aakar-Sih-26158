@@ -9,6 +9,10 @@ export const AAKARViewer = ({
   onMeasureUpdate,
   measureCard,
   onFlightUpdate,
+  onPinPick,
+  onViewerReady,
+  minimapOverlay,
+  toolsPanel,
 }) => {
   const containerRef = useRef(null);
   const viewerRef = useRef(null);
@@ -17,6 +21,10 @@ export const AAKARViewer = ({
   onMeasureUpdateRef.current = onMeasureUpdate;
   const onFlightUpdateRef = useRef(onFlightUpdate);
   onFlightUpdateRef.current = onFlightUpdate;
+  const onPinPickRef = useRef(onPinPick);
+  onPinPickRef.current = onPinPick;
+  const onViewerReadyRef = useRef(onViewerReady);
+  onViewerReadyRef.current = onViewerReady;
 
   const [clickedFaceIndex, setClickedFaceIndex] = useState(null);
   const [viewerState, setViewerState] = useState(null);
@@ -42,6 +50,11 @@ export const AAKARViewer = ({
               onFlightUpdateRef.current(state);
             }
           },
+          onPinPick: (pt) => {
+            if (onPinPickRef.current) {
+              onPinPickRef.current(pt);
+            }
+          },
           measureLabel: labelRef.current,
           onCanvasClick: (hit) => {
             if (hit && hit.faceIndex !== undefined) {
@@ -54,6 +67,7 @@ export const AAKARViewer = ({
         } else {
           viewerRef.current = viewer;
           setViewerState(viewer);
+          if (onViewerReadyRef.current) onViewerReadyRef.current(viewer);
           window.setWireframe = (s) => viewer.wireframe(s);
           window.resetView = () => viewer.resetView();
           window.viewerZoom = (dir) => viewer.zoom(dir);
@@ -96,6 +110,7 @@ export const AAKARViewer = ({
         viewerRef.current.dispose();
         viewerRef.current = null;
       }
+      if (onViewerReadyRef.current) onViewerReadyRef.current(null);
     };
   }, [mission.id]);
 
@@ -129,12 +144,14 @@ export const AAKARViewer = ({
             pointerEvents: 'none'
           }}
         ></div>
+        {minimapOverlay}
       </div>
       <HeatmapPanel
         missionId={mission.id}
         viewer={viewerState}
         clickedFaceIndex={clickedFaceIndex}
         measureCard={measureCard}
+        toolsPanel={toolsPanel}
       />
     </div>
   );

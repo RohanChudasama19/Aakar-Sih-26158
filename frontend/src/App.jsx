@@ -12,6 +12,7 @@ import ProjectDetail from './pages/ProjectDetail';
 import MissionDetail from './pages/MissionDetail';
 
 import MissionSelector from './pages/MissionSelector';
+import Compare from './pages/Compare';
 
 const Placeholder = ({ title }) => (
   <div style={{ color: 'var(--text-primary)', padding: '24px' }}>
@@ -36,6 +37,7 @@ function App() {
           
           <Route path="workspace" element={<MissionSelector toolName="3D Workspace" toolRoute="workspace" />} />
           <Route path="workspace/:jobId" element={<Workspace />} />
+          <Route path="compare" element={<Compare />} />
           
           <Route path="quality" element={<MissionSelector toolName="Quality Intelligence" toolRoute="quality" />} />
           <Route path="quality/:jobId" element={<Quality />} />

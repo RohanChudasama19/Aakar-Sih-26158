@@ -142,6 +142,20 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   const FLIGHT_DURATION_SEC = 14.0;
   const _flightTargetVec = new THREE.Vector3();
   const _flightPrevTarget = new THREE.Vector3();
+  let annotationsGroup = null;
+  let inferredDepthObj = null;
+  let inferredDepthUrlLoaded = null;
+  let inferredDepthVisible = false;
+  let _camAnim = null;
+  let _suppressCamEmit = false;
+  const _camListeners = new Set();
+  controls.addEventListener('change', () => {
+    if (_suppressCamEmit || _camListeners.size === 0) return;
+    const pose = getCameraPose();
+    _camListeners.forEach(fn => {
+      try { fn(pose); } catch (_) {}
+    });
+  });
 
   // ── Overlay elements ──
   const loadingEl = _createOverlay(container, 'viewer-loading', '');
@@ -218,6 +232,10 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       options.onCanvasClick(hit);
     }
     if (measureMode === 'orbit' || measureMode === 'surface_area') return;
+    if (measureMode === 'pin') {
+      if (options.onPinPick) options.onPinPick({ x: hit.point.x, y: hit.point.y, z: hit.point.z });
+      return;
+    }
     if (measureMode === 'angle' && measurePoints.length >= 3) {
       measurePoints = [];
     }
@@ -257,6 +275,17 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
           flightRotors[i].rotation.z += dt * (i % 2 === 0 ? 4.0 : -4.0);
         }
       }
+    }
+    if (_camAnim) {
+      _camAnim.elapsed += dt;
+      const t = Math.min(1, _camAnim.elapsed / _camAnim.duration);
+      const ease = 1 - Math.pow(1 - t, 3);
+      _suppressCamEmit = true;
+      camera.position.lerpVectors(_camAnim.startPos, _camAnim.endPos, ease);
+      controls.target.lerpVectors(_camAnim.startTarget, _camAnim.endTarget, ease);
+      controls.update();
+      _suppressCamEmit = false;
+      if (t >= 1) _camAnim = null;
     }
     camController.update();
     renderer.render(scene, camera);
@@ -1339,8 +1368,172 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
       headingDeg: sample?.headingDeg ?? 0,
       pitchDeg: sample?.pitchDeg ?? 0,
       agl: pos ? Math.max(0, pos[2] - flightGroundZ) : 0,
+      points: flightTable?.points || [],
       stats: flightStats,
     };
+  }
+
+  function _disposeAnnotations() {
+    if (!annotationsGroup) return;
+    annotationsGroup.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+    scene.remove(annotationsGroup);
+    annotationsGroup = null;
+  }
+
+  function setAnnotations(list = []) {
+    _disposeAnnotations();
+    if (!Array.isArray(list) || list.length === 0) return;
+    const group = new THREE.Group();
+    const s = Math.max(cameraSize * 0.015, 0.08);
+    const sevHex = { High: 0xef4444, Medium: 0xf59e0b, Low: 0x10b981 };
+    for (const pin of list) {
+      const px = Number(pin.x), py = Number(pin.y), pz = Number(pin.z);
+      if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) continue;
+      const color = sevHex[pin.severity] || 0x22d3ee;
+      const stemH = s * 3.0;
+      const pg = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(s * 0.55, s * 0.9, 24),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+      );
+      ring.position.set(px, py, pz + s * 0.08);
+      pg.add(ring);
+      const stemGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(px, py, pz),
+        new THREE.Vector3(px, py, pz + stemH),
+      ]);
+      pg.add(new THREE.Line(stemGeo, new THREE.LineBasicMaterial({ color })));
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(s * 0.65, 16, 16),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      head.position.set(px, py, pz + stemH);
+      pg.add(head);
+      group.add(pg);
+    }
+    annotationsGroup = group;
+    scene.add(annotationsGroup);
+  }
+
+  function getCameraPose() {
+    return {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: [controls.target.x, controls.target.y, controls.target.z],
+    };
+  }
+
+  function setCameraPose(position, target, animate = true, duration = 0.55) {
+    if (!Array.isArray(position) || !Array.isArray(target)) return;
+    const endPos = new THREE.Vector3(position[0], position[1], position[2]);
+    const endTarget = new THREE.Vector3(target[0], target[1], target[2]);
+    if (!animate) {
+      _camAnim = null;
+      _suppressCamEmit = true;
+      camera.position.copy(endPos);
+      controls.target.copy(endTarget);
+      controls.update();
+      _suppressCamEmit = false;
+      return;
+    }
+    _camAnim = {
+      startPos: camera.position.clone(),
+      endPos,
+      startTarget: controls.target.clone(),
+      endTarget,
+      elapsed: 0,
+      duration: Math.max(0.15, duration),
+    };
+  }
+
+  function focusAnnotation(pin) {
+    if (!pin) return;
+    const t = [Number(pin.x), Number(pin.y), Number(pin.z)];
+    if (!t.every(Number.isFinite)) return;
+    const dist = Math.max(cameraSize * 0.35, 3.5);
+    const dir = camera.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-4) dir.set(1, -1, 0.7);
+    dir.normalize().multiplyScalar(dist);
+    setCameraPose([t[0] + dir.x, t[1] + dir.y, t[2] + Math.max(dir.z, dist * 0.45)], t, true, 0.6);
+  }
+
+  function onCameraChange(cb) {
+    if (typeof cb !== 'function') return () => {};
+    _camListeners.add(cb);
+    return () => _camListeners.delete(cb);
+  }
+
+  function captureSnapshot({ missionName = 'AAKAR Mission', metricLabel = 'RELATIVE', includeStamp = true } = {}) {
+    renderer.render(scene, camera);
+    const src = renderer.domElement;
+    const w = src.width;
+    const h = src.height;
+    const barH = includeStamp ? Math.max(38, Math.round(h * 0.06)) : 0;
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h + barH;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(src, 0, 0);
+    if (includeStamp) {
+      ctx.fillStyle = '#071014';
+      ctx.fillRect(0, h, w, barH);
+      ctx.strokeStyle = '#19d3c5';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, h + 1);
+      ctx.lineTo(w, h + 1);
+      ctx.stroke();
+      const fontSize = Math.max(12, Math.round(barH * 0.38));
+      ctx.font = `600 ${fontSize}px Inter, Segoe UI, sans-serif`;
+      ctx.fillStyle = '#f3f7f8';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`AAKAR SIH26158  •  ${missionName}`, 16, h + barH / 2);
+      const rightText = `${metricLabel}  •  ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+      ctx.font = `500 ${Math.max(11, fontSize - 1)}px monospace`;
+      ctx.fillStyle = '#19d3c5';
+      const rw = ctx.measureText(rightText).width;
+      ctx.fillText(rightText, Math.max(16, w - rw - 16), h + barH / 2);
+    }
+    const url = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aakar-${jid}-${Date.now()}.png`;
+    a.click();
+    return url;
+  }
+
+  async function toggleInferredDepth(forceVisible, fileUrl) {
+    const next = forceVisible !== undefined ? !!forceVisible : !inferredDepthVisible;
+    if (!next) {
+      inferredDepthVisible = false;
+      if (inferredDepthObj) inferredDepthObj.visible = false;
+      return { visible: false, loaded: !!inferredDepthObj };
+    }
+    if (!inferredDepthObj || (fileUrl && fileUrl !== inferredDepthUrlLoaded)) {
+      if (!fileUrl) return { visible: false, loaded: false, reason: 'No inferred depth preview file available' };
+      const buf = await fetchBuf(fileUrl);
+      const geo = new PLYLoader().parse(buf);
+      const mat = new THREE.PointsMaterial({
+        color: 0x22d3ee,
+        size: Math.max(cameraSize * 0.008, 0.04),
+        transparent: true,
+        opacity: 0.6,
+        sizeAttenuation: true,
+      });
+      if (inferredDepthObj) {
+        inferredDepthObj.geometry?.dispose();
+        inferredDepthObj.material?.dispose();
+        scene.remove(inferredDepthObj);
+      }
+      inferredDepthObj = new THREE.Points(geo, mat);
+      inferredDepthUrlLoaded = fileUrl;
+      scene.add(inferredDepthObj);
+    }
+    inferredDepthObj.visible = true;
+    inferredDepthVisible = true;
+    return { visible: true, loaded: true };
   }
 
   function getElevationProfile(p1, p2, steps = 40) {
@@ -1368,6 +1561,14 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
   function dispose() {
     disposed = true;
     _disposeFlightPath();
+    _disposeAnnotations();
+    if (inferredDepthObj) {
+      inferredDepthObj.geometry?.dispose();
+      inferredDepthObj.material?.dispose();
+      scene.remove(inferredDepthObj);
+      inferredDepthObj = null;
+    }
+    _camListeners.clear();
     if (renderer) {
       renderer.dispose();
       renderer.domElement?.remove();
@@ -1392,6 +1593,13 @@ export async function createViewer(container, jid, reps, metric, options = {}) {
     setFlightPathSpeed,
     setFlightPathOptions,
     getFlightPathState,
+    setAnnotations,
+    focusAnnotation,
+    getCameraPose,
+    setCameraPose,
+    onCameraChange,
+    captureSnapshot,
+    toggleInferredDepth,
     getElevationProfile,
     dispose,
   };

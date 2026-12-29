@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { 
   Rocket, Map, Box, Activity, ShieldCheck, 
-  Database, Download, Settings, Server
+  Database, Download, Settings, Server, Columns2
 } from 'lucide-react';
 import styles from './MainLayout.module.css';
 import { fetchSystemHealth } from '../api/system';
@@ -22,9 +22,10 @@ const MainLayout = () => {
     { id: '02', icon: Map, label: 'New Reconstruction', to: '/new' },
     { id: '03', icon: Database, label: 'Projects', to: '/projects' },
     { id: '04', icon: Box, label: '3D Workspace', to: '/workspace' },
-    { id: '05', icon: ShieldCheck, label: 'Quality Intelligence', to: '/quality' },
-    { id: '06', icon: Download, label: 'Exports', to: '/exports' },
-    { id: '07', icon: Settings, label: 'Settings', to: '/settings' },
+    { id: '05', icon: Columns2, label: 'Compare Missions', to: '/compare' },
+    { id: '06', icon: ShieldCheck, label: 'Quality Intelligence', to: '/quality' },
+    { id: '07', icon: Download, label: 'Exports', to: '/exports' },
+    { id: '08', icon: Settings, label: 'Settings', to: '/settings' },
   ];
 
   const isWorkerAvail = health?.queue?.available;
