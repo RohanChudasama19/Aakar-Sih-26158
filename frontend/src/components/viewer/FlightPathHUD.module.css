@@ -2,9 +2,10 @@
   flex-shrink: 0;
   width: 100%;
   background: linear-gradient(180deg, rgba(13, 22, 28, 0.98), rgba(10, 17, 23, 0.99));
-  border: 1px solid rgba(34, 211, 238, 0.28);
-  border-radius: var(--radius-md, 10px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-top: 2px solid rgba(34, 211, 238, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   color: #e2e8f0;
   overflow: hidden;
   user-select: none;

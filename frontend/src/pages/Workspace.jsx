@@ -309,6 +309,9 @@ const Workspace = () => {
           <span className={styles.crumbSeparator}>/</span>
           <span className={styles.crumbActive}>{mission.name}</span>
         </div>
+        <span className={`${styles.metricPill} ${metricSafe ? styles.metricPillSafe : ''}`}>
+          {metricSafe ? 'METRIC (m)' : 'RELATIVE (no GPS)'}
+        </span>
       </div>
 
       <div className={styles.workspaceArea}>
@@ -316,7 +319,7 @@ const Workspace = () => {
         {/* Left Toolbar */}
         <div className={styles.leftToolbar}>
            <div className={styles.toolGroup}>
-             <span className={styles.toolGroupLabel}>CAMERA MODES</span>
+             <span className={styles.toolGroupLabel}>CAM</span>
              <button className={`${styles.toolBtn} ${activeTool === 'ORBIT' ? styles.active : ''}`} onClick={() => setActiveTool('ORBIT')} title="Orbit"><Orbit size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'FOCUS' ? styles.active : ''}`} onClick={() => setActiveTool('FOCUS')} title="Focus"><Crosshair size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'WALK' ? styles.active : ''}`} onClick={() => {setActiveTool('WALK'); setShowNav(true);}} title="Walk"><PersonStanding size={16} /></button>
@@ -324,7 +327,7 @@ const Workspace = () => {
            </div>
            
            <div className={styles.toolGroup}>
-             <span className={styles.toolGroupLabel}>ANALYSIS</span>
+             <span className={styles.toolGroupLabel}>TOOLS</span>
              <button className={`${styles.toolBtn} ${activeTool === 'distance' ? styles.active : ''}`} onClick={() => setActiveTool('distance')} title="Distance & Slope Angle"><Ruler size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'horizontal' ? styles.active : ''}`} onClick={() => setActiveTool('horizontal')} title="Horizontal Distance & Azimuth"><Navigation size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'vertical' ? styles.active : ''}`} onClick={() => setActiveTool('vertical')} title="Vertical Difference"><SplitSquareVertical size={16} /></button>
@@ -350,7 +353,7 @@ const Workspace = () => {
            </div>
 
            <div className={styles.toolGroup}>
-             <span className={styles.toolGroupLabel}>ACTIONS</span>
+             <span className={styles.toolGroupLabel}>VIEW</span>
              <button className={styles.toolBtn} onClick={() => { if(window.viewerZoom) window.viewerZoom(1); }} title="Zoom In"><Expand size={16} /></button>
              <button className={styles.toolBtn} onClick={() => { if(window.viewerZoom) window.viewerZoom(-1); }} title="Zoom Out"><Shrink size={16} /></button>
              <button className={`${styles.toolBtn} ${flightState?.visible ? styles.active : ''}`} onClick={handleToggleFlightPath} title="Drone Flight Path"><Route size={16} /></button>

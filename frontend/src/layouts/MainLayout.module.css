@@ -161,11 +161,13 @@
   display: flex;
   flex-direction: column;
   position: relative;
+  min-width: 0;
+  min-height: 0;
 }
 
 .header {
-  height: 80px;
-  padding: 0 32px;
+  height: 62px;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -173,6 +175,7 @@
   background-color: var(--glass-bg);
   backdrop-filter: blur(10px);
   z-index: 5;
+  flex-shrink: 0;
 }
 
 .headerLeft h1 {
@@ -224,6 +227,7 @@
 .workspace {
   flex: 1;
   overflow: auto;
-  padding: 32px;
+  padding: 16px 20px;
   position: relative;
+  min-height: 0;
 }

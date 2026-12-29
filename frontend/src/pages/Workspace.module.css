@@ -1,24 +1,65 @@
 .container {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 140px); /* Fill remaining space minus header/padding */
-  gap: 16px;
+  height: 100%;
+  min-height: 540px;
+  gap: 10px;
 }
 
 .topBar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: var(--bg-card);
-  padding: 12px 24px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
+  gap: 12px;
+  background: linear-gradient(180deg, rgba(13, 22, 28, 0.96), rgba(10, 17, 23, 0.96));
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  flex-shrink: 0;
 }
 
 .missionInfo {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.crumbMuted {
+  color: #64748b;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.crumbSeparator {
+  color: #475569;
+}
+
+.crumbActive {
+  color: #f1f5f9;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metricPill {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+.metricPillSafe {
+  border-color: rgba(16, 185, 129, 0.32);
+  background: rgba(16, 185, 129, 0.1);
+  color: #34d399;
 }
 
 .missionInfo h3 {
@@ -53,25 +94,26 @@
 .toolBtn {
   background-color: transparent;
   border: 1px solid transparent;
-  color: var(--text-secondary);
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
+  color: #94a3b8;
+  width: 34px;
+  height: 30px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  transition: all 0.15s ease;
+  cursor: pointer;
 }
 
 .toolBtn:hover {
-  background-color: var(--bg-elevated);
-  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
 }
 
 .toolBtn.active {
-  background-color: var(--bg-elevated);
-  border-color: var(--border-color);
-  color: var(--accent-primary);
+  background-color: rgba(34, 211, 238, 0.14);
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #22d3ee;
 }
 
 .divider {
@@ -83,7 +125,7 @@
 
 .workspaceArea {
   display: flex;
-  gap: 16px;
+  gap: 10px;
   flex: 1;
   min-height: 0;
 }
@@ -184,9 +226,11 @@
 /* 3D Viewport */
 .viewport {
   flex: 1;
-  background-color: var(--bg-primary); /* Darker than card for depth */
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
+  min-width: 0;
+  min-height: 0;
+  background-color: #070d12;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
   position: relative;
   overflow: hidden;
   display: flex;
@@ -386,31 +430,53 @@
   font-family: monospace;
 }
 .leftToolbar {
-  width: 60px;
-  background-color: var(--bg-card);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
+  width: 52px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(13, 22, 28, 0.96), rgba(10, 17, 23, 0.96));
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 12px 0;
-  gap: 20px;
+  padding: 10px 0;
+  gap: 10px;
   overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+.leftToolbar::-webkit-scrollbar {
+  width: 4px;
+}
+.leftToolbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.leftToolbar::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 4px;
 }
 .toolGroup {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+.toolGroup:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 .toolGroupLabel {
-  font-size: 9px;
-  color: var(--text-secondary);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #64748b;
   text-transform: uppercase;
   text-align: center;
-  word-break: break-all;
-  padding: 0 4px;
+  margin-bottom: 2px;
+  white-space: nowrap;
 }
 .navOverlay {
   position: absolute;
@@ -488,21 +554,24 @@
 }
 .measureOverlay {
   width: 100%;
-  background-color: #161e1a;
-  border: 1px solid #4a5c50;
-  border-radius: 6px;
+  background: rgba(2, 6, 12, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
   padding: 10px 12px;
-  color: var(--text-primary);
+  color: #e2e8f0;
 }
 .measureHeader {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #f1f5f9;
   margin-bottom: 8px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 .measureHeader button {
   background: var(--bg-elevated);

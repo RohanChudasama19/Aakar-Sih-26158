@@ -1,0 +1,231 @@
+.panel {
+  width: 272px;
+  min-width: 272px;
+  background: linear-gradient(180deg, rgba(13, 22, 28, 0.96), rgba(10, 17, 23, 0.98));
+  border-left: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 12px 14px;
+  color: #e2e8f0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: width 0.25s ease, min-width 0.25s ease;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+.panel::-webkit-scrollbar {
+  width: 5px;
+}
+
+.panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 4px;
+}
+
+.panelCollapsed {
+  width: 44px;
+  min-width: 44px;
+  padding: 12px 8px;
+  align-items: center;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  padding-bottom: 8px;
+  width: 100%;
+}
+
+.title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #f1f5f9;
+}
+
+.collapseBtn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #22d3ee;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.collapseBtn:hover {
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.metricList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.metricBtn {
+  padding: 7px 11px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  background: rgba(2, 6, 12, 0.42);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.metricBtn:hover:not(:disabled) {
+  border-color: rgba(34, 211, 238, 0.4);
+  color: #f8fafc;
+  background: rgba(34, 211, 238, 0.08);
+}
+
+.metricBtnActive {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.35), rgba(15, 118, 110, 0.32));
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.metricBtnDisabled {
+  background: rgba(2, 6, 12, 0.25);
+  color: #475569;
+  border-color: rgba(148, 163, 184, 0.08);
+  cursor: not-allowed;
+}
+
+.loadingText {
+  font-size: 12px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.errorBox {
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.metaCard {
+  background: rgba(2, 6, 12, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.metaRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.metaRow strong {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.statsDivider {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  padding-top: 6px;
+  font-size: 10px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.spectrumBar {
+  height: 10px;
+  border-radius: 999px;
+  margin-top: 2px;
+  background: linear-gradient(to right, #3b82f6, #22d3ee, #10b981, #eab308, #ef4444);
+}
+
+.controlGroup {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.controlLabel {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.rangeInput {
+  accent-color: #22d3ee;
+}
+
+.downloadRow {
+  margin-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  padding-top: 7px;
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+}
+
+.downloadLink {
+  color: #22d3ee;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.downloadLink:hover {
+  text-decoration: underline;
+}
+
+.inspectCard {
+  background: rgba(2, 6, 12, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-left: 3px solid #22d3ee;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.measureWrap {
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  padding-top: 10px;
+}

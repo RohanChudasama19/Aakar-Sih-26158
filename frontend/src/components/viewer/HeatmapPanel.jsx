@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getColormapColor, getColorScaleForMetric } from '../../utils/colormaps';
+import styles from './HeatmapPanel.module.css';
 
 const METRICS = [
   { id: 'ORIGINAL', label: 'Original Texture' },
@@ -142,138 +143,121 @@ export const HeatmapPanel = ({ missionId, viewer, onInspectModeChange, clickedFa
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   return (
-    <div style={{
-      width: isCollapsed ? 48 : 320,
-      minWidth: isCollapsed ? 48 : 320,
-      backgroundColor: '#1e2420', borderLeft: '1px solid #4a5c50', 
-      padding: isCollapsed ? 12 : 16, color: '#e0e0e0',
-      height: '100%', overflowY: 'auto', overflowX: 'hidden',
-      display: 'flex', flexDirection: 'column', gap: 12,
-      transition: 'width 0.3s ease, min-width 0.3s ease'
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #333', paddingBottom: 8 }}>
-        {!isCollapsed && <h3 style={{ margin: 0, fontSize: 16 }}>Scientific Intelligence</h3>}
-        <button 
+    <div className={`${styles.panel} ${isCollapsed ? styles.panelCollapsed : ''}`}>
+      <div className={styles.header}>
+        {!isCollapsed && <h3 className={styles.title}>Scientific Intelligence</h3>}
+        <button
           onClick={() => setIsCollapsed(!isCollapsed)}
-          style={{ background: 'none', border: 'none', color: '#4CAF50', cursor: 'pointer', fontSize: 18, fontWeight: 'bold' }}
+          className={styles.collapseBtn}
+          title={isCollapsed ? 'Expand Panel' : 'Collapse Panel'}
         >
           {isCollapsed ? '<' : '>'}
         </button>
       </div>
-      
+
       {!isCollapsed && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className={styles.content}>
+          <div className={styles.metricList}>
+            {METRICS.map(m => {
+              const meta = allMetadata[m.id];
+              const isInvalid = meta && (meta.status === 'NOT_VERIFIED' || meta.status === 'UNAVAILABLE');
+              const cls = [
+                styles.metricBtn,
+                activeMetric === m.id ? styles.metricBtnActive : '',
+                isInvalid ? styles.metricBtnDisabled : '',
+              ].filter(Boolean).join(' ');
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => { if (!isInvalid) setActiveMetric(m.id); }}
+                  disabled={isInvalid}
+                  className={cls}
+                >
+                  {m.label} {isInvalid && '(Unavailable)'}
+                </button>
+              );
+            })}
+          </div>
 
+          {loading && <div className={styles.loadingText}>Loading artifact...</div>}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {METRICS.map(m => {
-          const meta = allMetadata[m.id];
-          const isInvalid = meta && (meta.status === 'NOT_VERIFIED' || meta.status === 'UNAVAILABLE');
-          return (
-          <button 
-            key={m.id}
-            onClick={() => { if (!isInvalid) setActiveMetric(m.id) }}
-            disabled={isInvalid}
-            style={{
-              padding: '6px 12px', textAlign: 'left',
-              backgroundColor: activeMetric === m.id ? '#2e4c3a' : (isInvalid ? '#1a1a1a' : '#2a2a2a'),
-              color: activeMetric === m.id ? '#fff' : (isInvalid ? '#555' : '#ccc'),
-              border: '1px solid #4a5c50', borderRadius: 4,
-              cursor: isInvalid ? 'not-allowed' : 'pointer'
-            }}
-          >
-            {m.label} {isInvalid && '(Unavailable)'}
-          </button>
-        )})}
-      </div>
+          {errorMsg && <div className={styles.errorBox}>{errorMsg}</div>}
 
-      {loading && <div style={{ color: '#aaa', fontStyle: 'italic' }}>Loading artifact...</div>}
-      
-      {errorMsg && (
-        <div style={{ backgroundColor: '#4a2020', padding: 8, borderRadius: 4, color: '#ffaaaa' }}>
-          {errorMsg}
-        </div>
-      )}
+          {metadata && !loading && (
+            <div className={styles.metaCard}>
+              {metadata.status === 'NOT_VERIFIED' || metadata.status === 'UNAVAILABLE' ? (
+                <div style={{ color: '#fecaca' }}>
+                  <strong>{metadata.status}</strong><br />
+                  {metadata.scientific_limitations}
+                </div>
+              ) : (
+                <>
+                  <div className={styles.metaRow}><span>Units</span><strong>{metadata.metric_units}</strong></div>
+                  <div className={styles.metaRow}><span>Scale</span><strong>{metadata.coordinate_state}</strong></div>
+                  <div className={styles.metaRow}><span>Valid Faces</span><strong>{metadata.valid_count} / {metadata.num_faces}</strong></div>
 
-      {metadata && !loading && (
-        <div style={{ backgroundColor: '#2a2a2a', padding: 8, borderRadius: 4, fontSize: 12 }}>
-          {metadata.status === 'NOT_VERIFIED' || metadata.status === 'UNAVAILABLE' ? (
-            <div style={{ color: '#ffaaaa' }}>
-              <strong>{metadata.status}</strong><br/>
-              {metadata.scientific_limitations}
+                  <div className={styles.statsDivider}>
+                    <span>Min: {metadata.min.toFixed(4)}</span>
+                    <span>Med: {metadata.median.toFixed(4)}</span>
+                    <span>Max: {metadata.max.toFixed(4)}</span>
+                  </div>
+                  <div className={styles.spectrumBar} />
+
+                  <div className={styles.controlGroup}>
+                    <label className={styles.controlLabel}>
+                      <span>Opacity ({Math.round(opacity * 100)}%)</span>
+                      <input
+                        type="range" min="0" max="1" step="0.05"
+                        value={opacity}
+                        onChange={e => setOpacity(parseFloat(e.target.value))}
+                        className={styles.rangeInput}
+                        style={{ width: '56%' }}
+                      />
+                    </label>
+                    <label className={styles.controlLabel}>
+                      <span>
+                        <input
+                          type="checkbox"
+                          checked={splitEnabled}
+                          onChange={e => setSplitEnabled(e.target.checked)}
+                          style={{ marginRight: 6, accentColor: '#22d3ee' }}
+                        />
+                        Compare Split
+                      </span>
+                      {splitEnabled && <span>{Math.round(splitPos * 100)}%</span>}
+                    </label>
+                    {splitEnabled && (
+                      <input
+                        type="range"
+                        min="0.05"
+                        max="0.95"
+                        step="0.01"
+                        value={splitPos}
+                        onChange={e => setSplitPos(parseFloat(e.target.value))}
+                        className={styles.rangeInput}
+                        style={{ width: '100%' }}
+                      />
+                    )}
+                  </div>
+
+                  <div className={styles.downloadRow}>
+                    <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}`} download className={styles.downloadLink}>↓ Data</a>
+                    <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}/metadata`} download className={styles.downloadLink}>↓ Metadata</a>
+                  </div>
+                </>
+              )}
             </div>
-          ) : (
-            <>
-              <div style={{ marginBottom: 4 }}><strong>Units:</strong> {metadata.metric_units}</div>
-              <div style={{ marginBottom: 4 }}><strong>Scale:</strong> {metadata.coordinate_state}</div>
-              <div style={{ marginBottom: 4 }}><strong>Valid Faces:</strong> {metadata.valid_count} / {metadata.num_faces}</div>
-              
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12, borderTop: '1px solid #444', paddingTop: 8 }}>
-                <span>Min: {metadata.min.toFixed(4)}</span>
-                <span>Med: {metadata.median.toFixed(4)}</span>
-                <span>Max: {metadata.max.toFixed(4)}</span>
-              </div>
-              <div style={{ display: 'flex', height: 16, marginTop: 4, background: 'linear-gradient(to right, blue, cyan, green, yellow, red)' }}>
-                {/* Visual spectrum */}
-              </div>
-              
-              <div style={{ marginTop: 12 }}>
-                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  Opacity ({Math.round(opacity * 100)}%)
-                  <input 
-                    type="range" min="0" max="1" step="0.05" 
-                    value={opacity} 
-                    onChange={e => setOpacity(parseFloat(e.target.value))}
-                    style={{ width: '60%' }}
-                  />
-                </label>
-                <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
-                  <span>
-                    <input
-                      type="checkbox"
-                      checked={splitEnabled}
-                      onChange={e => setSplitEnabled(e.target.checked)}
-                      style={{ marginRight: 6 }}
-                    />
-                    Compare Split
-                  </span>
-                  {splitEnabled && <span>{Math.round(splitPos * 100)}%</span>}
-                </label>
-                {splitEnabled && (
-                  <input
-                    type="range"
-                    min="0.05"
-                    max="0.95"
-                    step="0.01"
-                    value={splitPos}
-                    onChange={e => setSplitPos(parseFloat(e.target.value))}
-                    style={{ width: '100%', marginTop: 4 }}
-                  />
-                )}
-              </div>
-              
-              <div style={{ marginTop: 12, borderTop: '1px solid #444', paddingTop: 8 }}>
-                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}`} download style={{ color: '#4CAF50', marginRight: 12, textDecoration: 'none' }}>↓ Data</a>
-                <a href={`/api/jobs/${missionId}/heatmaps/${activeMetric}/metadata`} download style={{ color: '#4CAF50', textDecoration: 'none' }}>↓ Metadata</a>
-              </div>
-            </>
           )}
-        </div>
-      )}
-      
-      {inspectData && activeMetric !== 'ORIGINAL' && (
-         <div style={{ backgroundColor: '#1a1a1a', padding: 8, borderRadius: 4, fontSize: 12, borderLeft: '3px solid #4CAF50' }}>
-            <strong>Face ID:</strong> {inspectData.faceIndex}<br/>
-            <strong>Value:</strong> {inspectData.value !== undefined ? inspectData.value.toFixed(6) : 'N/A'}<br/>
-            <strong>Status:</strong> {inspectData.status}
-         </div>
-      )}
 
-      {measureCard && (
-        <div style={{ borderTop: '1px solid #333', paddingTop: 12 }}>
-          {measureCard}
-        </div>
-      )}
+          {inspectData && activeMetric !== 'ORIGINAL' && (
+            <div className={styles.inspectCard}>
+              <strong>Face ID:</strong> {inspectData.faceIndex}<br />
+              <strong>Value:</strong> {inspectData.value !== undefined ? inspectData.value.toFixed(6) : 'N/A'}<br />
+              <strong>Status:</strong> {inspectData.status}
+            </div>
+          )}
+
+          {measureCard && <div className={styles.measureWrap}>{measureCard}</div>}
         </div>
       )}
     </div>
