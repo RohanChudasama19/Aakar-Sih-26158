@@ -367,18 +367,6 @@ const Workspace = () => {
               onMeasureUpdate={handleMeasureUpdate}
               measureCard={measureCard}
               onFlightUpdate={handleFlightUpdate}
-              flightOverlay={
-                <FlightPathHUD
-                  flightState={flightState}
-                  metricSafe={metricSafe}
-                  onPlayPause={handleFlightPlayPause}
-                  onReset={handleFlightReset}
-                  onScrub={handleFlightScrub}
-                  onSpeedChange={handleFlightSpeed}
-                  onOptionsChange={handleFlightOptions}
-                  onClose={handleToggleFlightPath}
-                />
-              }
             />
           ) : (
              <div className={styles.viewportMockup}>Processing...</div>
@@ -414,6 +402,17 @@ const Workspace = () => {
           )}
         </div>
       </div>
+
+      <FlightPathHUD
+        flightState={flightState}
+        metricSafe={metricSafe}
+        onPlayPause={handleFlightPlayPause}
+        onReset={handleFlightReset}
+        onScrub={handleFlightScrub}
+        onSpeedChange={handleFlightSpeed}
+        onOptionsChange={handleFlightOptions}
+        onClose={handleToggleFlightPath}
+      />
     </div>
   );
 };

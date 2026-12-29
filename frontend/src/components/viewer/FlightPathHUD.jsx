@@ -166,6 +166,13 @@ export default function FlightPathHUD({
           </span>
         </div>
         <div className={styles.headerActions}>
+          {!collapsed && (
+            <div className={styles.legend}>
+              <span className={styles.legendItem}><i className={styles.dotStart} /> Start</span>
+              <span className={styles.legendItem}><i className={styles.dotDrone} /> Drone</span>
+              <span className={styles.legendItem}><i className={styles.dotEnd} /> End</span>
+            </div>
+          )}
           {collapsed && (
             <button
               type="button"
@@ -323,12 +330,6 @@ export default function FlightPathHUD({
               >
                 <Video size={11} /> Follow Drone
               </button>
-            </div>
-
-            <div className={styles.legend}>
-              <span className={styles.legendItem}><i className={styles.dotStart} /> Start</span>
-              <span className={styles.legendItem}><i className={styles.dotDrone} /> Drone</span>
-              <span className={styles.legendItem}><i className={styles.dotEnd} /> End</span>
             </div>
           </div>
         </div>
