@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { 
-  Ruler, Navigation, SplitSquareVertical, Navigation2, Square, X,
-  MapPin, Layers, Share2, Expand, Shrink, LocateFixed, PersonStanding, 
+  Ruler, Square, X,
+  Grid3x3, Layers, Share2, Expand, Shrink, LocateFixed, PersonStanding, 
   Plane, ChevronUp, ChevronDown, ChevronLeft, ChevronRight,
-  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Compass, Trash2, Route, TrendingUp, Cuboid
+  Gauge, Orbit, Crosshair, Box, BoxSelect, Tag, Trash2, Route, TrendingUp, Cuboid
 } from 'lucide-react';
 import { AAKARViewer } from '../components/viewer/AAKARViewer';
 import FlightPathHUD from '../components/viewer/FlightPathHUD';
@@ -15,7 +15,7 @@ import { computeStructureHeightAndVolume } from '../utils/elevationProfile';
 import styles from './Workspace.module.css';
 import { fetchJob } from '../api/jobs';
 
-const ANALYSIS_TOOLS = new Set(['distance', 'horizontal', 'vertical', 'angle', 'xyz', 'area', 'profile', 'volume']);
+const ANALYSIS_TOOLS = new Set(['distance', 'area', 'profile', 'volume']);
 
 function ElevationProfileChart({ profile, unit }) {
   if (!profile || !profile.samples || profile.samples.length < 2) {
@@ -232,11 +232,7 @@ const Workspace = () => {
     <div className={styles.measureOverlay}>
       <div className={styles.measureHeader}>
         <span>
-          {activeTool === 'distance' && 'Distance & Angle'}
-          {activeTool === 'horizontal' && 'Horizontal & Azimuth'}
-          {activeTool === 'vertical' && 'Vertical Difference'}
-          {activeTool === 'angle' && 'Angle Measurement'}
-          {activeTool === 'xyz' && 'XYZ Coordinates'}
+          {activeTool === 'distance' && 'Measure (Dist • Slope • Angle)'}
           {activeTool === 'area' && 'Polygon Area'}
           {activeTool === 'profile' && 'Elevation Profile'}
           {activeTool === 'volume' && 'Height & Volume'}
@@ -245,15 +241,13 @@ const Workspace = () => {
       </div>
       {!measureResult || measureResult.count === 0 ? (
         <div className={styles.measureHint}>
-          {activeTool === 'angle'
-            ? 'Click 2 points for slope & bearing, or 3 points for included corner angle.'
-            : activeTool === 'area'
-              ? 'Click 3+ corners around a surface polygon.'
-              : activeTool === 'profile'
-                ? 'Click 2 points (A → B) to plot the elevation cross-section profile.'
-                : activeTool === 'volume'
-                  ? 'Click 2 points for height (ΔZ), or 3+ footprint corners for area & volume.'
-                  : 'Click 2 points on the model to measure distance and angle.'}
+          {activeTool === 'area'
+            ? 'Click 3+ corners around a surface polygon.'
+            : activeTool === 'profile'
+              ? 'Click 2 points (A → B) to plot the elevation cross-section profile.'
+              : activeTool === 'volume'
+                ? 'Click 2 points for height (ΔZ), or 3+ footprint corners for area & volume.'
+                : 'Click 1 pt for XYZ, 2 pts for distance/slope/bearing, or 3 pts for corner angle.'}
         </div>
       ) : measureResult.count === 1 ? (
         <div className={styles.measureRows}>
@@ -263,7 +257,7 @@ const Workspace = () => {
               {measureResult.points[0].x.toFixed(2)}, {measureResult.points[0].y.toFixed(2)}, {measureResult.points[0].z.toFixed(2)}
             </strong>
           </div>
-          <div className={styles.measureHint}>Click a second point to compute distance & angle.</div>
+          <div className={styles.measureHint}>Click a 2nd point for distance/slope/bearing, or a 3rd point for corner angle.</div>
         </div>
       ) : (
         <div className={styles.measureRows}>
@@ -386,11 +380,7 @@ const Workspace = () => {
            
            <div className={styles.toolGroup}>
              <span className={styles.toolGroupLabel}>TOOLS</span>
-             <button className={`${styles.toolBtn} ${activeTool === 'distance' ? styles.active : ''}`} onClick={() => setActiveTool('distance')} title="Distance & Slope Angle"><Ruler size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeTool === 'horizontal' ? styles.active : ''}`} onClick={() => setActiveTool('horizontal')} title="Horizontal Distance & Azimuth"><Navigation size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeTool === 'vertical' ? styles.active : ''}`} onClick={() => setActiveTool('vertical')} title="Vertical Difference"><SplitSquareVertical size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeTool === 'angle' ? styles.active : ''}`} onClick={() => setActiveTool('angle')} title="Angle (2-pt Slope / 3-pt Corner)"><Compass size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeTool === 'xyz' ? styles.active : ''}`} onClick={() => setActiveTool('xyz')} title="XYZ Coordinates"><Navigation2 size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeTool === 'distance' ? styles.active : ''}`} onClick={() => setActiveTool('distance')} title="Measure (XYZ, Distance, Slope, Bearing & 3-Point Angle)"><Ruler size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'area' ? styles.active : ''}`} onClick={() => setActiveTool('area')} title="Surface Area"><Square size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'profile' ? styles.active : ''}`} onClick={() => setActiveTool('profile')} title="Elevation Cross-Section Profile (A→B)"><TrendingUp size={16} /></button>
              <button className={`${styles.toolBtn} ${activeTool === 'volume' ? styles.active : ''}`} onClick={() => setActiveTool('volume')} title="Building Height & Volume Estimate"><Cuboid size={16} /></button>
@@ -404,7 +394,7 @@ const Workspace = () => {
              <button className={`${styles.toolBtn} ${activeLayer === 'textured' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('textured'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Textured"><Box size={16} /></button>
              <button className={`${styles.toolBtn} ${activeLayer === 'mesh' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('mesh'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Solid Mesh"><Layers size={16} /></button>
              <button className={`${styles.toolBtn} ${wireframe ? styles.active : ''}`} onClick={() => {setWireframe(true); if(window.setWireframe)window.setWireframe(true);}} title="Wireframe"><BoxSelect size={16} /></button>
-             <button className={`${styles.toolBtn} ${activeLayer === 'dense' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('dense'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Point Cloud"><MapPin size={16} /></button>
+             <button className={`${styles.toolBtn} ${activeLayer === 'dense' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('dense'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Dense Point Cloud"><Grid3x3 size={16} /></button>
              <button className={`${styles.toolBtn} ${activeLayer === 'sparse' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('sparse'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Sparse Cloud"><Share2 size={16} /></button>
              <button className={`${styles.toolBtn} ${activeLayer === 'semantic' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('semantic'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Semantic"><Tag size={16} /></button>
              <button className={`${styles.toolBtn} ${activeLayer === 'confidence' && !wireframe ? styles.active : ''}`} onClick={() => {setActiveLayer('confidence'); setWireframe(false); if(window.setWireframe)window.setWireframe(false);}} title="Confidence"><Gauge size={16} /></button>
